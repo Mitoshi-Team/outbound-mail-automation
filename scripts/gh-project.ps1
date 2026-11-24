@@ -39,6 +39,11 @@ param(
     [Parameter(ParameterSetName = 'Reviewer')][switch]$Unassign
 )
 
+# PS 5.1: пайп в нативные процессы (gh) по умолчанию в ASCII — кириллица превращается в '?'
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+# Чтение вывода gh (UTF-8) — иначе кириллические имена полей из API читаются в CP866
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
 # Конфигурация — .env в корне репозитория (локальный файл, в git не входит; шаблон — .env.example).
 # В .env можно держать и GH_TOKEN — поэтому файл игнорируется git'ом (rule RSec-001).
 # Переменные из окружения имеют приоритет над значениями из .env.
@@ -64,12 +69,19 @@ function Get-Config {
 }
 
 function Invoke-Gh([Parameter(Mandatory)][string]$Json) {
+    # Тело через временный файл UTF-8: stdin-пайп в PS 5.1 кодирует в ASCII и ломает кириллицу
+    $tmp = [IO.Path]::GetTempFileName()
+    [IO.File]::WriteAllText($tmp, $Json, (New-Object System.Text.UTF8Encoding $false))
     $out = $null; $err = $null
     foreach ($attempt in 1..2) {
-        $err = $Json | gh api graphql --input - 2>&1
-        if ($LASTEXITCODE -eq 0) { return ($err | ConvertFrom-Json) }
+        $err = gh api graphql --input $tmp 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Remove-Item $tmp -ErrorAction SilentlyContinue
+            return ($err | Out-String | ConvertFrom-Json)
+        }
         Start-Sleep -Seconds 2   # сеть/VPN мигает — одна повторная попытка
     }
+    Remove-Item $tmp -ErrorAction SilentlyContinue
     Fail "API недоступен или вернул ошибку: $err`nСтатус доски НЕ изменён. Не имитируй перемещение — сообщи напарнику и запиши факт в Change.md (rule RB-002)."
 }
 
@@ -97,19 +109,25 @@ query($o:String!,$n:Int!){
     $statusField = $r.fields.nodes | Where-Object { $_.name -eq 'Status' } | Select-Object -First 1
     if (-not $statusField) { Fail 'поле Status не найдено на проекте — создай его или переименуй' }
     $reviewerField = $r.fields.nodes | Where-Object { $_.name -eq 'Ревьюер' } | Select-Object -First 1
-    @{ Project = $r; StatusField = $statusField; ReviewerField = $reviewerField }
+    @{ Project = $r; StatusField = $statusField; ReviewerField = $reviewerField; Cfg = $cfg }
 }
 
-# Поле Reviewer (текст, rule RB-004): создаём автоматически, если его нет
+# Поле Ревьюер (текст, rule RB-004): создаём автоматически, если его нет
 function Get-ReviewerField([hashtable]$p) {
     if ($p.ReviewerField) { return $p.ReviewerField }
     $q = @{
         query = 'mutation($p:ID!){ createProjectV2Field(input:{projectId:$p,name:"Ревьюер",dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id } } } }'
         variables = @{ p = $p.Project.id }
     } | ConvertTo-Json -Compress
-    $f = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
-    if (-not $f) { Fail 'не удалось создать поле Reviewer' }
-    Write-Host "Создано поле Reviewer на проекте (rule RB-004)."
+    # Поле могло быть создано параллельно — тогда перечитываем проект
+    try {
+        $f = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
+    } catch {
+        $fresh = Get-Project $p.Cfg
+        $f = $fresh.ReviewerField
+    }
+    if (-not $f) { Fail 'не удалось создать или найти поле Ревьюер' }
+    Write-Host 'Поле Ревьюер готово (rule RB-004).'
     $f
 }
 
