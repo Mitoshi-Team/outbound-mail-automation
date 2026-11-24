@@ -64,11 +64,13 @@ function Get-Config {
 }
 
 function Invoke-Gh([Parameter(Mandatory)][string]$Json) {
-    $out = $Json | gh api graphql --input - 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Fail "API недоступен или вернул ошибку: $out`nСтатус доски НЕ изменён. Не имитируй перемещение — сообщи напарнику и запиши факт в Change.md (rule RB-002)."
+    $out = $null; $err = $null
+    foreach ($attempt in 1..2) {
+        $err = $Json | gh api graphql --input - 2>&1
+        if ($LASTEXITCODE -eq 0) { return ($err | ConvertFrom-Json) }
+        Start-Sleep -Seconds 2   # сеть/VPN мигает — одна повторная попытка
     }
-    $out | ConvertFrom-Json
+    Fail "API недоступен или вернул ошибку: $err`nСтатус доски НЕ изменён. Не имитируй перемещение — сообщи напарнику и запиши факт в Change.md (rule RB-002)."
 }
 
 function Get-Project([hashtable]$cfg) {
@@ -76,12 +78,14 @@ function Get-Project([hashtable]$cfg) {
         query = @'
 query($o:String!,$n:Int!){
   organization(login:$o){ projectV2(number:$n){ id
-    field: field(name:"Status"){ ... on ProjectV2SingleSelectField{ id options{ id name } } }
-    reviewer: field(name:"Reviewer"){ id ... on ProjectV2SingleSelectField{ options{ id name } } }
+    fields(first:30){ nodes{
+      ... on ProjectV2Field{ id name dataType }
+      ... on ProjectV2SingleSelectField{ id name options{ id name } }
+    } }
     items(first:100){ nodes{ id
       content{ __typename ... on Issue{ number title url } }
       status: fieldValueByName(name:"Status"){ ... on ProjectV2ItemFieldSingleSelectValue{ name } }
-      rev: fieldValueByName(name:"Reviewer"){ ... on ProjectV2ItemFieldTextValue{ text } ... on ProjectV2ItemFieldSingleSelectValue{ name } }
+      rev: fieldValueByName(name:"Ревьюер"){ ... on ProjectV2ItemFieldTextValue{ text } ... on ProjectV2ItemFieldSingleSelectValue{ name } }
     } }
   } }
 }
@@ -90,16 +94,18 @@ query($o:String!,$n:Int!){
     } | ConvertTo-Json -Compress
     $r = (Invoke-Gh $q).data.organization.projectV2
     if (-not $r) { Fail "проект #$($cfg.Num) у '$($cfg.Org)' не найден (gh project list --org $($cfg.Org))" }
-    if (-not $r.field) { Fail 'поле Status не найдено на проекте — создай его или переименуй' }
-    $r
+    $statusField = $r.fields.nodes | Where-Object { $_.name -eq 'Status' } | Select-Object -First 1
+    if (-not $statusField) { Fail 'поле Status не найдено на проекте — создай его или переименуй' }
+    $reviewerField = $r.fields.nodes | Where-Object { $_.name -eq 'Ревьюер' } | Select-Object -First 1
+    @{ Project = $r; StatusField = $statusField; ReviewerField = $reviewerField }
 }
 
 # Поле Reviewer (текст, rule RB-004): создаём автоматически, если его нет
-function Get-ReviewerField([object]$project) {
-    if ($project.reviewer) { return $project.reviewer }
+function Get-ReviewerField([hashtable]$p) {
+    if ($p.ReviewerField) { return $p.ReviewerField }
     $q = @{
-        query = 'mutation($p:ID!){ createProjectV2Field(input:{projectId:$p,name:"Reviewer",dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id } } } }'
-        variables = @{ p = $project.id }
+        query = 'mutation($p:ID!){ createProjectV2Field(input:{projectId:$p,name:"Ревьюер",dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id } } } }'
+        variables = @{ p = $p.Project.id }
     } | ConvertTo-Json -Compress
     $f = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
     if (-not $f) { Fail 'не удалось создать поле Reviewer' }
@@ -117,18 +123,17 @@ switch ($PSCmdlet.ParameterSetName) {
 
     'List' {
         $p = Get-Project (Get-Config)
-        $p.items.nodes | ForEach-Object {
+        $p.Project.items.nodes | ForEach-Object {
             $rev = if ($_.rev.text) { $_.rev.text } elseif ($_.rev.name) { $_.rev.name } else { '-' }
             '{0,5}  {1,-12}  {2,-12}  {3}' -f $_.content.number, $_.status.name, $rev, $_.content.title
         }
     }
-
     'Add' {
         $cfg = Get-Config
         $p = Get-Project $cfg
         $q = @{
             query = 'mutation($p:ID!,$u:URL!){ addProjectV2ItemById(input:{projectId:$p,contentId:$u}){ item{ id } } }'
-            variables = @{ p = $p.id; u = $Url }
+            variables = @{ p = $p.Project.id; u = $Url }
         } | ConvertTo-Json -Compress
         Write-Host "Карточка добавлена, item-id: $((Invoke-Gh $q).data.addProjectV2ItemById.item.id)"
     }
@@ -137,12 +142,12 @@ switch ($PSCmdlet.ParameterSetName) {
         $cfg = Get-Config
         $p = Get-Project $cfg
 
-        $item = $p.items.nodes | Where-Object { $_.content.number -eq $Issue }
+        $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $Issue }
         if (-not $item) {
             Fail "issue #$Issue не найдена на доске — сначала добавь карточку: ./gh-project.ps1 -Add -Url <url issue>"
         }
 
-        $option = $p.field.options | Where-Object { $_.name -eq $Status }
+        $option = $p.StatusField.options | Where-Object { $_.name -eq $Status }
         if (-not $option) { Fail "столбец '$Status' отсутствует на доске (rule RB-001)" }
 
         $q = @{
@@ -153,7 +158,7 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
   }
 }
 '@
-            variables = @{ p = $p.id; i = $item.id; f = $p.field.id; v = $option.id }
+            variables = @{ p = $p.Project.id; i = $item.id; f = $p.StatusField.id; v = $option.id }
         } | ConvertTo-Json -Compress
 
         $moved = (Invoke-Gh $q).data.updateProjectV2ItemFieldValue.projectV2Item
@@ -167,7 +172,7 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
         $p = Get-Project $cfg
         $revField = Get-ReviewerField $p
 
-        $item = $p.items.nodes | Where-Object { $_.content.number -eq $Issue }
+        $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $Issue }
         if (-not $item) { Fail "issue #$Issue не найдена на доске" }
 
         $value = if ($Unassign) { '' } else { $Reviewer }
@@ -179,7 +184,7 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
   }
 }
 '@
-            variables = @{ p = $p.id; i = $item.id; f = $revField.id; v = $value }
+            variables = @{ p = $p.Project.id; i = $item.id; f = $revField.id; v = $value }
         } | ConvertTo-Json -Compress
 
         $ok = (Invoke-Gh $q).data.updateProjectV2ItemFieldValue.projectV2Item

@@ -3,8 +3,13 @@
 ## Шаг 1. Получи GitHub-токен
 
 1. GitHub → аватарка → **Settings → Developer settings → Personal access tokens → Tokens (classic)** → **Generate new token (classic)**.
-2. Отметь scopes: `repo`, `read:org`, `project`.
+2. Отметь **три галочки** (все нужны; без `project` доска вернёт 404):
+   - ✅ `repo`
+   - ✅ `read:org`
+   - ✅ `project`
 3. Сгенерируй и скопируй токен (`ghp_...`) — после ухода со страницы он больше не показывается.
+
+> Для fine-grained токена вместо галочек: Repository access → все репозитории; Permissions → **Projects: Read and write**, **Contents: Read and write**, **Members: Read**.
 
 ## Шаг 2. Заполни .env
 
