@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    "AGENTS.md",
+    "openspec/AGENTS.md",
+    "rules/README.md",
+    "rules/code-style.md",
+    "rules/testing.md",
+    "rules/review.md",
+    "rules/github-board.md",
+    "rules/documentation.md",
+    "rules/security.md",
+    "rules/reporting.md",
+    "rules/git-workflow.md",
+    "llm-wiki/README.md"
+  ]
+}
