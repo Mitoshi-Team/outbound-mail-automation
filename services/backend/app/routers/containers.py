@@ -1,0 +1,124 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_session
+from app.models import Container, ContainerItem
+
+router = APIRouter(prefix="/api/containers", tags=["2. Формирование ёмкостей"])
+
+
+class ContainerIn(BaseModel):
+    category: str  # заказная / страховая / EMS / сборная / простая...
+    container_kind: str  # мешок / ящик / коробка / контейнер / паллета...
+    tara_model: str | None = None
+    tara_number: str | None = None
+    seal_number: str | None = None
+    weight_g: int = 0
+    max_weight_g: int | None = None
+
+
+class ItemIn(BaseModel):
+    shipment_barcode: str
+    weight_g: int
+
+
+def to_dict(c: Container, items: list[ContainerItem]) -> dict:
+    return {
+        "id": c.id,
+        "category": c.category,
+        "container_kind": c.container_kind,
+        "tara_model": c.tara_model,
+        "tara_number": c.tara_number,
+        "seal_number": c.seal_number,
+        "weight_g": c.weight_g,
+        "max_weight_g": c.max_weight_g,
+        "status": c.status,
+        "items": [{"barcode": i.shipment_barcode, "weight_g": i.weight_g} for i in items],
+    }
+
+
+@router.get("")
+async def list_containers(session: AsyncSession = Depends(get_session)) -> dict:
+    containers = (
+        (await session.execute(select(Container).order_by(Container.id))).scalars().all()
+    )
+    all_items = (await session.execute(select(ContainerItem))).scalars().all()
+    by_container: dict[int, list[ContainerItem]] = {}
+    for item in all_items:
+        by_container.setdefault(item.container_id, []).append(item)
+    return {
+        "total": len(containers),
+        "containers": [to_dict(c, by_container.get(c.id, [])) for c in containers],
+    }
+
+
+@router.post("")
+async def create_container(
+    payload: ContainerIn, session: AsyncSession = Depends(get_session)
+) -> dict:
+    container = Container(**payload.model_dump())
+    session.add(container)
+    await session.commit()
+    await session.refresh(container)
+    return to_dict(container, [])
+
+
+@router.get("/{container_id}")
+async def get_container(container_id: int, session: AsyncSession = Depends(get_session)) -> dict:
+    container = await session.get(Container, container_id)
+    if container is None:
+        raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    items = (
+        (
+            await session.execute(
+                select(ContainerItem).where(ContainerItem.container_id == container_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return to_dict(container, list(items))
+
+
+@router.post("/{container_id}/items")
+async def add_item(
+    container_id: int, payload: ItemIn, session: AsyncSession = Depends(get_session)
+) -> dict:
+    """Вложение отправления в ёмкость с проверкой лимита массы (BR-003)."""
+    container = await session.get(Container, container_id)
+    if container is None:
+        raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    if container.status != "open":
+        raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
+
+    new_weight = container.weight_g + payload.weight_g
+    if container.max_weight_g is not None and new_weight > container.max_weight_g:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Переполнение ёмкости: {new_weight} г > лимита {container.max_weight_g} г "
+                "(BR-003) — выберите другую ёмкость"
+            ),
+        )
+
+    item = ContainerItem(
+        container_id=container_id,
+        shipment_barcode=payload.shipment_barcode,
+        weight_g=payload.weight_g,
+    )
+    session.add(item)
+    container.weight_g = new_weight
+    await session.commit()
+    return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
+
+
+@router.post("/{container_id}/close")
+async def close_container(container_id: int, session: AsyncSession = Depends(get_session)) -> dict:
+    container = await session.get(Container, container_id)
+    if container is None:
+        raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    container.status = "closed"
+    await session.commit()
+    return {"status": "closed", "container_id": container_id}

@@ -1,0 +1,47 @@
+from sqlalchemy import BigInteger, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Shipment(Base):
+    """Отправление из тестовой БД заказчика (спека: openspec/specs/identification)."""
+
+    __tablename__ = "shipments"
+
+    barcode: Mapped[str] = mapped_column(String(14), primary_key=True)
+    mail_kind: Mapped[str] = mapped_column(String(100))
+    weight_g: Mapped[int] = mapped_column(BigInteger)
+    short_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    delivery_method: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    origin_flag: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class Container(Base):
+    """Ёмкость исходящей почты (спека: openspec/specs/containers)."""
+
+    __tablename__ = "containers"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(String(50))  # заказная / страховая / EMS / сборная / простая...
+    container_kind: Mapped[str] = mapped_column(String(50))  # мешок / ящик / коробка / контейнер / паллета...
+    tara_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tara_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    seal_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
+    max_weight_g: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed
+
+
+class ContainerItem(Base):
+    """Отправление, вложенное в ёмкость."""
+
+    __tablename__ = "container_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    container_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    shipment_barcode: Mapped[str] = mapped_column(String(14))
+    weight_g: Mapped[int] = mapped_column(BigInteger)

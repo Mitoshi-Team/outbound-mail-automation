@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres   # только для локального запуска/демо
+      POSTGRES_DB: outbound
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d outbound"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: services/backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/outbound
+      TEST_DB_CSV: /data/test-db.csv
+    volumes:
+      - ./reference/test-db-outgoing-shipments.csv:/data/test-db.csv:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: services/frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
