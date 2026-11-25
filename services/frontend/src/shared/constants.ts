@@ -14,3 +14,10 @@ export const CONTAINER_BARCODE_PATTERN = new RegExp(`^\\d{${CONTAINER_BARCODE_LE
 
 /** HTTP-статус «не найдено». */
 export const HTTP_STATUS_NOT_FOUND = 404;
+
+// Конфигурационные константы домена (RS-010): статусы ёмкости из контракта API.
+// Значения — как в бэкенде (app/models.py: open / closed), меняются только вместе с контрактом.
+export const CONTAINER_STATUS = {
+  OPEN: "open",
+  CLOSED: "closed",
+} as const;

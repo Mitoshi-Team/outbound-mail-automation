@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.models import Container, ContainerItem
-from app.schemas import ContainerOut, ContainersListOut
+from app.schemas import ContainerItemOut, ContainerOut, ContainersListOut
 
 router = APIRouter(prefix="/api/containers", tags=["2. Формирование ёмкостей"])
 

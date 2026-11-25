@@ -1,9 +1,14 @@
-from sqlalchemy import BigInteger, String
+from sqlalchemy import BigInteger, Integer, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
     pass
+
+
+# Автоинкрементный PK: в PostgreSQL — BIGINT, в SQLite (unit-тесты, RT-009) автоинкремент
+# работает только у INTEGER PRIMARY KEY — поэтому диалектный вариант, а не смена типа.
+BigIntPk = BigInteger().with_variant(Integer, "sqlite")
 
 
 class Shipment(Base):
@@ -25,7 +30,7 @@ class Container(Base):
 
     __tablename__ = "containers"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     category: Mapped[str] = mapped_column(String(50))  # заказная / страховая / EMS / сборная / простая...
     container_kind: Mapped[str] = mapped_column(String(50))  # мешок / ящик / коробка / контейнер / паллета...
     tara_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -41,7 +46,7 @@ class ContainerItem(Base):
 
     __tablename__ = "container_items"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     container_id: Mapped[int] = mapped_column(BigInteger, index=True)
     shipment_barcode: Mapped[str] = mapped_column(String(14))
     weight_g: Mapped[int] = mapped_column(BigInteger)
