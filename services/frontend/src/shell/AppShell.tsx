@@ -1,15 +1,14 @@
+import { ContainersPanel } from "../containers/ContainersPanel";
 import { Registration } from "../features/registration/Registration";
-import { PageHeader, ContainerCard, WarningBanner } from "../ui";
-import { useAppStore } from "../store/useAppStore";
+import { PageHeader } from "../ui";
 
 /**
  * Каркас рабочего места оператора (единый экран):
  * сканер — глобальный вход; центр — карточка отправления;
  * правая колонка — ёмкости; нижняя панель — статусы вывоза.
+ * Оба модуля читают/пишут store сами (openspec/project.md), пропсы не нужны.
  */
-export function AppShell({ containerError }: { containerError: string | null }) {
-  const containers = useAppStore((s) => s.containers);
-
+export function AppShell() {
   return (
     <main style={{ maxWidth: 900, margin: "16px auto", padding: "0 12px" }}>
       <PageHeader
@@ -19,14 +18,7 @@ export function AppShell({ containerError }: { containerError: string | null }) 
 
       <div className="ui-layout" style={{ marginTop: 12 }}>
         <Registration />
-        <aside>
-          <h2>Ёмкости исходящей почты</h2>
-          {containerError && <WarningBanner tone="error">{containerError}</WarningBanner>}
-          {!containerError && containers.length === 0 && <p>Ёмкостей пока нет.</p>}
-          {containers.map((c) => (
-            <ContainerCard key={c.id} container={c} />
-          ))}
-        </aside>
+        <ContainersPanel />
       </div>
 
       <footer style={{ marginTop: 16, color: "var(--color-muted)" }}>

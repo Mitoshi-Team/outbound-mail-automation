@@ -1,12 +1,23 @@
-import type { Container } from "../shared/types";
+import type { ReactNode } from "react";
+
+import { t } from "../shared/i18n";
+import type { Container, ContainerItem } from "../shared/types";
+import { DataTable } from "./DataTable";
 import { StatusChip } from "./StatusChip";
 
 type Props = {
   container: Container;
+  /** Действия по ёмкости (вложить/закрыть) — слот от модуля способности 2. */
+  actions?: ReactNode;
 };
 
-/** Карточка ёмкости: наполнение относительно лимита, состав, статус. */
-export function ContainerCard({ container }: Props) {
+const itemColumns = [
+  { key: "barcode", header: t("containers.itemsTable.barcode") },
+  { key: "weight_g", header: t("containers.itemsTable.weight") },
+];
+
+/** Карточка ёмкости: наполнение относительно лимита, состав (DataTable), статус. */
+export function ContainerCard({ container, actions }: Props) {
   const pct =
     container.max_weight_g && container.max_weight_g > 0
       ? Math.min(100, Math.round((container.weight_g / container.max_weight_g) * 100))
@@ -25,13 +36,13 @@ export function ContainerCard({ container }: Props) {
         вес {container.weight_g} г
         {container.max_weight_g != null ? ` / лимит ${container.max_weight_g} г` : ""}
       </div>
-      <div className="ui-container-card__items">
-        отправлений: {container.items.length}
-        {container.items.length > 0 && (
-          <> · {container.items.map((i) => i.barcode).slice(0, 3).join(", ")}
-            {container.items.length > 3 ? "…" : ""}</>
-        )}
-      </div>
+      {container.items.length > 0 && (
+        <DataTable<ContainerItem & Record<string, unknown>>
+          columns={itemColumns}
+          rows={container.items as (ContainerItem & Record<string, unknown>)[]}
+        />
+      )}
+      {actions && <div style={{ marginTop: 8, display: "flex", gap: 8 }}>{actions}</div>}
     </div>
   );
 }

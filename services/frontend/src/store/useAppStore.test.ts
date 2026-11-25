@@ -60,4 +60,14 @@ describe("useAppStore (RB-005, каркас рабочего места)", () =>
     expect(useAppStore.getState().shipment).toBeNull();
     expect(useAppStore.getState().containers).toHaveLength(0);
   });
+
+  it("setContainerWarning кладёт отказ вложения, reset его очищает (SC-005)", () => {
+    const warning = { message: "Переполнение ёмкости (BR-003)", containerId: 1, itemWeightG: 2_000 };
+    useAppStore.getState().setContainerWarning(warning);
+
+    expect(useAppStore.getState().containerWarning).toEqual(warning);
+
+    useAppStore.getState().reset();
+    expect(useAppStore.getState().containerWarning).toBeNull();
+  });
 });

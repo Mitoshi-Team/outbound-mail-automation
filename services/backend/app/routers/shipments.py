@@ -15,6 +15,8 @@ async def get_shipment(barcode: str, session: AsyncSession = Depends(get_session
     shipment = await session.get(Shipment, barcode.strip())
     if shipment is None:
         raise HTTPException(status_code=404, detail="Отправление не найдено по ШИ")
+    # Статус — вычисляемое поле конвейера (спека identification, «Отправление найдено»),
+    # в тестовой БД заказчика его нет — поэтому проставляем явно, а не валидируем ORM-объект.
     return ShipmentOut(
         barcode=shipment.barcode,
         mail_kind=shipment.mail_kind,
