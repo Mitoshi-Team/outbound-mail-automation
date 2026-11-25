@@ -112,3 +112,75 @@ def test_add_item_to_missing_container_returns_404(client: TestClient) -> None:
         json={"shipment_barcode": "IN261116000001", "weight_g": 100},
     )
     assert res.status_code == 404
+
+
+def test_add_same_item_twice_rejected_once_counted(client: TestClient) -> None:
+    """Регрессия (RT-004, ревью PR #13): повторное вложение того же ШИ отклоняется,
+    отправление учтено один раз — одна строка и исходный вес.
+
+    Scenario: Повторное вложение отправления (спека identification, «Контроль
+    дубликатов и противоречий»). Гонку одновременных запросов дополнительно ловит
+    UniqueConstraint uq_container_item в БД.
+    """
+    container_id = create_container(client)
+    payload = {"shipment_barcode": "IN261116000001", "weight_g": 4_000}
+
+    first = client.post(f"/api/containers/{container_id}/items", json=payload)
+    assert first.status_code == 200, first.text
+
+    second = client.post(f"/api/containers/{container_id}/items", json=payload)
+    assert second.status_code == 409
+    assert "уже вложено" in second.json()["detail"]
+
+    container = client.get(f"/api/containers/{container_id}").json()
+    assert len(container["items"]) == 1
+    assert container["weight_g"] == 4_000
+
+
+def test_create_container_without_limit_gets_reference_limit(client: TestClient) -> None:
+    """BR-003: лимит не задан — подставляется справочный по виду тары,
+    ёмкость «без лимита» для физической тары не создаётся."""
+    expected = {
+        "ящик": 10_000,
+        "коробка": 10_000,
+        "газетная пачка": 10_000,
+        "мешок": 10_000,  # консервативно, см. llm-wiki/decisions.md (2026-11-26)
+        "мешок М": 14_500,
+        "контейнер": 500_000,
+        "паллета": 500_000,
+    }
+    for kind, limit in expected.items():
+        res = client.post(
+            "/api/containers",
+            json={"category": "заказная", "container_kind": kind, "max_weight_g": None},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["max_weight_g"] == limit, kind
+
+
+def test_create_container_explicit_limit_wins_over_reference(client: TestClient) -> None:
+    """Оператор может задать лимит явно — справочное значение не подставляется."""
+    res = client.post(
+        "/api/containers",
+        json={"category": "заказная", "container_kind": "ящик", "max_weight_g": 5_000},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["max_weight_g"] == 5_000
+
+
+def test_create_container_unknown_kind_without_limit_rejected(client: TestClient) -> None:
+    """Граничный случай (RT-008): вид тары вне справочника и лимит не задан —
+    понятная 422, а не ёмкость без лимита."""
+    res = client.post(
+        "/api/containers",
+        json={"category": "заказная", "container_kind": "рюкзак", "max_weight_g": None},
+    )
+    assert res.status_code == 422
+    assert "рюкзак" in res.json()["detail"]
+
+    res = client.post(
+        "/api/containers",
+        json={"category": "заказная", "container_kind": "рюкзак", "max_weight_g": 3_000},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["max_weight_g"] == 3_000

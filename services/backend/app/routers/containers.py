@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
@@ -8,6 +9,22 @@ from app.models import Container, ContainerItem
 from app.schemas import ContainerItemOut, ContainerOut, ContainersListOut
 
 router = APIRouter(prefix="/api/containers", tags=["2. Формирование ёмкостей"])
+
+# BR-003: у каждой тары есть максимальная масса из справочника — ёмкости
+# «без лимита» для физической тары не существует (не ограничена только
+# виртуальная группа РПО, она здесь не создаётся). Оператор может задать лимит
+# явно; если не задан — подставляется справочный по виду тары.
+# Мешок: 10 кг консервативно (10/32 кг по видам мешка — вопрос к носителю домена,
+# см. llm-wiki/decisions.md, 2026-11-26).
+KIND_MAX_WEIGHT_G: dict[str, int] = {
+    "мешок": 10_000,
+    "мешок М": 14_500,
+    "ящик": 10_000,
+    "коробка": 10_000,
+    "газетная пачка": 10_000,
+    "контейнер": 500_000,
+    "паллета": 500_000,
+}
 
 
 class ContainerIn(BaseModel):
@@ -59,7 +76,20 @@ async def list_containers(session: AsyncSession = Depends(get_session)) -> Conta
 async def create_container(
     payload: ContainerIn, session: AsyncSession = Depends(get_session)
 ) -> ContainerOut:
-    container = Container(**payload.model_dump())
+    data = payload.model_dump()
+    if data["max_weight_g"] is None:
+        # Лимит не задан — подставляем справочный по виду тары (BR-003)
+        reference_limit = KIND_MAX_WEIGHT_G.get(data["container_kind"])
+        if reference_limit is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Неизвестный вид тары «{data['container_kind']}» — "
+                    "задайте лимит массы явно (BR-003)"
+                ),
+            )
+        data["max_weight_g"] = reference_limit
+    container = Container(**data)
     session.add(container)
     await session.commit()
     await session.refresh(container)
@@ -94,6 +124,22 @@ async def add_item(
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
 
+    barcode = payload.shipment_barcode.strip()
+    # Контроль дубликатов (спека identification): повторный ШИ не учитывается дважды.
+    # Проверка до вложения даёт понятный текст; гонку одновременных запросов ловит
+    # UniqueConstraint на (container_id, shipment_barcode) — IntegrityError ниже (RS-012).
+    existing = await session.scalar(
+        select(ContainerItem.id).where(
+            ContainerItem.container_id == container_id,
+            ContainerItem.shipment_barcode == barcode,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Отправление {barcode} уже вложено в ёмкость №{container_id} — повторный учёт запрещён",
+        )
+
     new_weight = container.weight_g + payload.weight_g
     if container.max_weight_g is not None and new_weight > container.max_weight_g:
         raise HTTPException(
@@ -106,12 +152,20 @@ async def add_item(
 
     item = ContainerItem(
         container_id=container_id,
-        shipment_barcode=payload.shipment_barcode,
+        shipment_barcode=barcode,
         weight_g=payload.weight_g,
     )
     session.add(item)
     container.weight_g = new_weight
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Проиграли гонку параллельному вложению того же ШИ — считаем как дубликат
+        await session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Отправление {barcode} уже вложено в ёмкость №{container_id} — повторный учёт запрещён",
+        ) from None
     return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
 
 

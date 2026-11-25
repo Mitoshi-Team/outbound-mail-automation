@@ -2,6 +2,7 @@ import { api } from "../shared/api/client";
 import { extractDetail } from "../shared/api/extractDetail";
 import { t } from "../shared/i18n";
 import { useAppStore } from "../store/useAppStore";
+import { parseWeightLimitG } from "./parseWeightLimit";
 
 // Действия способности «Формирование ёмкостей» (спека: openspec/specs/containers).
 // Модули общаются только через store (openspec/project.md): действия пишут в store,
@@ -26,14 +27,38 @@ export interface NewContainer {
   category: string;
   container_kind: string;
   tara_model?: string;
-  max_weight_g?: number;
+  /** Лимит массы как введён оператором; пустая строка = справочный лимит
+   * по виду тары подставит бэкенд (BR-003, см. kindLimits.ts) */
+  max_weight_raw: string;
 }
 
-/** Создать ёмкость и обновить список. Возвращает успех — форма по нему очищается. */
+/**
+ * Создать ёмкость и обновить список. Возвращает успех — форма по нему очищается.
+ * Некорректный лимит массы — ошибка до запроса, POST не уходит (RS-011).
+ */
 export async function createContainer(input: NewContainer): Promise<boolean> {
   const { setContainerWarning } = useAppStore.getState();
+
+  const limit = parseWeightLimitG(input.max_weight_raw);
+  if (!limit.ok) {
+    setContainerWarning({
+      message: t("containers.invalidMaxWeight"),
+      containerId: -1, // ошибка формы, а не конкретной ёмкости — подсказка не предлагается
+      itemWeightG: 0,
+    });
+    return false;
+  }
+
   // weight_g обязателен в контракте: новая ёмкость всегда пустая (0), дальше вес считает бэкенд
-  const { error } = await api.POST("/api/containers", { body: { ...input, weight_g: 0 } });
+  const { error } = await api.POST("/api/containers", {
+    body: {
+      category: input.category,
+      container_kind: input.container_kind,
+      weight_g: 0,
+      ...(input.tara_model ? { tara_model: input.tara_model } : {}),
+      ...(limit.value != null ? { max_weight_g: limit.value } : {}),
+    },
+  });
   if (error === undefined) {
     setContainerWarning(null);
     await loadContainers();

@@ -9,6 +9,8 @@ import {
   closeContainer,
   createContainer,
 } from "./containerActions";
+import { defaultMaxWeightG } from "./kindLimits";
+import { parseWeightLimitG } from "./parseWeightLimit";
 import { suggestAlternativeContainer } from "./suggestAlternative";
 
 // Справочники категорий и видов тары (BR-003, BR-005); полная матрица совместимости — change #10.
@@ -28,7 +30,24 @@ export function ContainersPanel() {
   const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
   const [kind, setKind] = useState(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
   const [taraModel, setTaraModel] = useState("");
-  const [maxWeight, setMaxWeight] = useState("");
+  // Лимит предзаполнен справочным значением вида тары (BR-003): оператор видит
+  // его до создания и может изменить; пустое поле → лимит подставит бэкенд.
+  const [maxWeight, setMaxWeight] = useState(() =>
+    String(defaultMaxWeightG(KIND_OPTIONS[2]) ?? ""),
+  );
+
+  /** Смена вида тары: лимит обновляем на справочный, только если оператор
+   * не ввёл своё значение (поле пустое или ещё равно справочному прошлого вида). */
+  const changeKind = (nextKind: string) => {
+    const prevDefault = defaultMaxWeightG(kind);
+    const current = parseWeightLimitG(maxWeight);
+    const untouched =
+      maxWeight.trim() === "" || (current.ok && current.value === prevDefault);
+    if (untouched) {
+      setMaxWeight(String(defaultMaxWeightG(nextKind) ?? ""));
+    }
+    setKind(nextKind);
+  };
 
   const suggestion =
     warning && warning.containerId >= 0
@@ -37,18 +56,16 @@ export function ContainersPanel() {
 
   const submitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = Number(maxWeight);
+    // Лимит передаём как введённую строку: нормализация и валидация — в createContainer (RS-011)
     const ok = await createContainer({
       category,
       container_kind: kind,
       ...(taraModel.trim() ? { tara_model: taraModel.trim() } : {}),
-      ...(maxWeight.trim() && Number.isFinite(parsed) && parsed > 0
-        ? { max_weight_g: parsed }
-        : {}),
+      max_weight_raw: maxWeight,
     });
     if (ok) {
       setTaraModel("");
-      setMaxWeight("");
+      setMaxWeight(String(defaultMaxWeightG(kind) ?? ""));
     }
   };
 
@@ -71,12 +88,17 @@ export function ContainersPanel() {
 
       {containers.length === 0 && <p>{t("containers.empty")}</p>}
       {containers.map((c) => {
-        // Проверка на фронте дублирует бэкенд: закрытая ёмкость не принимает (DoD issue #9)
+        // Проверки на фронте дублируют бэкенд (DoD issue #9, RS-012):
+        // закрытая ёмкость и уже вложенное отправление — кнопка заблокирована с пояснением.
+        const alreadyInside =
+          shipment != null && c.items.some((i) => i.barcode === shipment.barcode);
         const disabledReason = !shipment
           ? t("containers.noShipment")
           : c.status !== CONTAINER_STATUS.OPEN
             ? t("containers.closed")
-          : null;
+            : alreadyInside
+              ? t("containers.alreadyInside")
+              : null;
         return (
           <ContainerCard
             key={c.id}
@@ -103,7 +125,7 @@ export function ContainersPanel() {
       })}
 
       <Card title={t("containers.createTitle")}>
-        <form onSubmit={(e) => void submitCreate(e)}>
+        <form className="ui-form" onSubmit={(e) => void submitCreate(e)}>
           <label>
             {t("containers.create.category")}
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -116,7 +138,7 @@ export function ContainersPanel() {
           </label>
           <label>
             {t("containers.create.kind")}
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <select value={kind} onChange={(e) => changeKind(e.target.value)}>
               {KIND_OPTIONS.map((o) => (
                 <option key={o} value={o}>
                   {o}

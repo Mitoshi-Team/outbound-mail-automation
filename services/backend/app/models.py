@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Integer, String
+from sqlalchemy import BigInteger, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -45,6 +45,12 @@ class ContainerItem(Base):
     """Отправление, вложенное в ёмкость."""
 
     __tablename__ = "container_items"
+    # Одно отправление учитывается в ёмкости один раз (контроль дубликатов, спека
+    # identification). Ограничение в БД — защита от гонки одновременных запросов,
+    # поверх неё в роутере есть дружелюбная проверка с понятным текстом (RS-012).
+    __table_args__ = (
+        UniqueConstraint("container_id", "shipment_barcode", name="uq_container_item"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     container_id: Mapped[int] = mapped_column(BigInteger, index=True)
