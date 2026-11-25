@@ -15,7 +15,16 @@ async def get_shipment(barcode: str, session: AsyncSession = Depends(get_session
     shipment = await session.get(Shipment, barcode.strip())
     if shipment is None:
         raise HTTPException(status_code=404, detail="Отправление не найдено по ШИ")
-    return ShipmentOut.model_validate(shipment)
+    return ShipmentOut(
+        barcode=shipment.barcode,
+        mail_kind=shipment.mail_kind,
+        weight_g=shipment.weight_g,
+        short_name=shipment.short_name,
+        category=shipment.category,
+        delivery_method=shipment.delivery_method,
+        origin_flag=shipment.origin_flag,
+        status="найдено",
+    )
 
 
 @router.get("", response_model=ShipmentListOut)

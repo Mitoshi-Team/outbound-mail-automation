@@ -14,9 +14,7 @@ function extractDetail(error: unknown): string {
 }
 
 export default function App() {
-  const [barcode, setBarcode] = useState("");
-  const setShipment = useAppStore((s) => s.setShipment);
-  const setShipmentError = useAppStore((s) => s.setShipmentError);
+  const [containerError, setContainerError] = useState<string | null>(null);
   const setContainers = useAppStore((s) => s.setContainers);
 
   const refreshContainers = async () => {
@@ -25,32 +23,14 @@ export default function App() {
       setContainers(data.containers);
       return;
     }
-    setShipmentError(extractDetail(error ?? "Не удалось получить ёмкости"));
+    setContainerError(extractDetail(error ?? "Не удалось получить ёмкости"));
   };
 
   useEffect(() => {
-    void refreshContainers();
+    void refreshContainers().catch(() => setContainerError("Не удалось загрузить ёмкости"));
     // Загрузка ёмкостей при монтировании рабочего места — один раз
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const lookup = async () => {
-    setShipmentError(null);
-    setShipment(null);
-    const value = barcode.trim();
-    if (!value) return;
-
-    const { data, error } = await api.GET("/api/shipments/{barcode}", {
-      params: { path: { barcode: value } },
-    });
-    if (error === undefined && data) {
-      setShipment(data);
-      return;
-    }
-    setShipmentError(extractDetail(error ?? "Отправление не найдено"));
-  };
-
-  return (
-    <AppShell barcode={barcode} onBarcodeChange={setBarcode} onLookup={() => void lookup()} />
-  );
+  return <AppShell containerError={containerError} />;
 }

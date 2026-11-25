@@ -1,32 +1,22 @@
 import type { Shipment } from "../shared/types";
 import { StatusChip } from "./StatusChip";
 
-type Props = {
-  shipment: Shipment;
-};
-
-/** Карточка отправления: автозаполненные данные + статус проверки. */
-export function ShipmentCard({ shipment }: Props) {
+export function ShipmentCard({ shipment }: { shipment: Shipment }) {
   return (
-    <section className="ui-card">
-      <h2 className="ui-card__title">Отправление {shipment.barcode}</h2>
-      <dl className="ui-fields">
-        <dt>Тип</dt>
-        <dd>{shipment.mail_kind}</dd>
-        <dt>Вес, г</dt>
-        <dd>{shipment.weight_g}</dd>
-        <dt>Наименование</dt>
-        <dd>{shipment.short_name ?? "—"}</dd>
-        <dt>Категория</dt>
-        <dd>{shipment.category ?? "—"}</dd>
-        <dt>Способ пересылки</dt>
-        <dd>{shipment.delivery_method ?? "—"}</dd>
-        <dt>Признак происхождения</dt>
-        <dd>{shipment.origin_flag ?? "—"}</dd>
-        <dt>Статус</dt>
-        <dd>
-          <StatusChip status={shipment.status} />
-        </dd>
+    <section className="postal-ticket" aria-label="Карточка отправления">
+      <header>
+        <div><small>ШИ отправления</small><h3>{shipment.barcode}</h3></div>
+        <StatusChip status={shipment.status} />
+      </header>
+      <dl className="ticket-facts">
+        <div><dt>Вид отправления</dt><dd>{shipment.mail_kind}</dd></div>
+        <div><dt>Масса</dt><dd>{shipment.weight_g.toLocaleString("ru-RU")} г</dd></div>
+        <div><dt>Поток</dt><dd>{shipment.origin_flag ?? "—"}</dd></div>
+      </dl>
+      <dl className="ticket-details">
+        <dt>Категория</dt><dd>{shipment.category ?? "—"}</dd>
+        <dt>Пересылка</dt><dd>{shipment.delivery_method ?? "—"}</dd>
+        <dt>Наименование</dt><dd>{shipment.short_name ?? "—"}</dd>
       </dl>
     </section>
   );
