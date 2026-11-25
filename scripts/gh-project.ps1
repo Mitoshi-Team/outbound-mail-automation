@@ -6,17 +6,18 @@
     Правила: AGENTS.md §3, rules/github-board.md (RB-001..005), rules/git-workflow.md (RG-001..007).
 
     Задачи в Backlog заказывает Product enabler через агента (RB-005):
-    issue (assignee + приоритет) + карточка в Backlog + соответствующий openspec change.
+    issue (assignee) + карточка в Backlog + соответствующий openspec change.
 
 .EXAMPLE
     ./gh-project.ps1 -Init
     ./gh-project.ps1 -List
     ./gh-project.ps1 -Add -Url https://github.com/Mitoshi-Team/outbound-mail-automation/issues/1
-    ./gh-project.ps1 -Create -Title "feat: ident card" -Body "что и зачем" -Priority "high" -Assignee "klinich-1"
+    ./gh-project.ps1 -Create -Title "feat: ident card" -Body "что и зачем" -Assignee "klinich-1"
     ./gh-project.ps1 -Issue 2 -AssigneeTo "krangras"     # назначить исполнителя
     ./gh-project.ps1 -Issue 2 -Status "In progress"      # перемещение
     ./gh-project.ps1 -Issue 2 -Reviewer "sser1to"        # взял PR на ревью
     ./gh-project.ps1 -Issue 2 -Reviewer "sser1to" -Unassign
+    ./gh-project.ps1 -Issue 2 -RemoveCard                # убрать карточку-дубликат
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'Move')]
@@ -25,13 +26,10 @@ param(
     [Parameter(ParameterSetName = 'List')][switch]$List,
     [Parameter(ParameterSetName = 'Add', Mandatory)][switch]$Add,
     [Parameter(ParameterSetName = 'Add', Mandatory)][string]$Url,
-    # Создать issue с ответственным и приоритетом (rule RB-005; заказывает Product enabler)
+    # Создать issue с ответственным (rule RB-005; заказывает Product enabler)
     [Parameter(ParameterSetName = 'Create', Mandatory)][switch]$Create,
     [Parameter(ParameterSetName = 'Create', Mandatory)][string]$Title,
     [Parameter(ParameterSetName = 'Create', Mandatory)][string]$Body,
-    [Parameter(ParameterSetName = 'Create', Mandatory)]
-    [ValidateSet('high', 'normal', 'low')]
-    [string]$Priority,
     [Parameter(ParameterSetName = 'Create')][string]$Assignee,
     [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][Parameter(Mandatory, ParameterSetName = 'Assign')][Parameter(Mandatory, ParameterSetName = 'Remove')][int]$Issue,
     [Parameter(ParameterSetName = 'Move', Mandatory)]
@@ -39,8 +37,6 @@ param(
     [string]$Status,
     # Назначить ответственного на существующую issue (rule RB-005)
     [Parameter(ParameterSetName = 'Assign', Mandatory)][string]$AssigneeTo,
-    # Убрать карточку с доски (дубликат/закрытая задача) — rule RB-005
-    [Parameter(ParameterSetName = 'Remove')][switch]$RemoveCard,
     # Отметить/снять ревьюера в поле Ревьюер карточки — маркер «PR взят на ревью» (rule RB-004)
     [Parameter(ParameterSetName = 'Reviewer', Mandatory)][string]$Reviewer,
     [Parameter(ParameterSetName = 'Reviewer')][switch]$Unassign
@@ -117,34 +113,6 @@ query($o:String!,$n:Int!){
     @{ Project = $r; StatusField = $statusField; ReviewerField = $reviewerField; Cfg = $cfg }
 }
 
-# Поле Ревьюер (текст, rule RB-004): создаём автоматически, если его нет.
-# GitHub применяет изменения полей с задержкой — поэтому до 3 попыток.
-function Get-ReviewerField([hashtable]$p) {
-    foreach ($attempt in 1..3) {
-        if ($p.ReviewerField) { return $p.ReviewerField }
-        $q = @{
-            query = 'mutation($p:ID!){ createProjectV2Field(input:{projectId:$p,name:"Ревьюер",dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id } } } }'
-            variables = @{ p = $p.Project.id }
-        } | ConvertTo-Json -Compress
-        try {
-            $created = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
-            if ($created) {
-                Write-Host 'Поле Ревьюер создано (rule RB-004).'
-                return $created
-            }
-        } catch {
-            # «уже существует» / гонка репликации — перечитываем поля ниже
-        }
-        Write-Host "Поле Ревьюер ещё не видно (попытка $attempt/3) — перечитываю проект..."
-        Start-Sleep -Seconds 2
-        $fresh = Get-Project $p.Cfg
-        $p.ReviewerField = $fresh.ReviewerField
-        $p.Project = $fresh.Project
-    }
-    if (-not $p.ReviewerField) { Fail 'не удалось создать или найти поле Ревьюер за 3 попытки' }
-    return $p.ReviewerField
-}
-
 function Add-Card([hashtable]$p, [string]$owner, [string]$repo, [int]$num) {
     # Защита от дубля: карточка уже на доске
     $existing = $p.Project.items.nodes | Where-Object { $_.content.number -eq $num } | Select-Object -First 1
@@ -218,20 +186,19 @@ switch ($PSCmdlet.ParameterSetName) {
         $cfg = Get-Config
         $p = Get-Project $cfg
 
-        # Защита от дублей: открытая issue с таким же title уже есть?
-        $search = 'in:title "' + $Title + '"'
-        $dup = gh issue list --search $search --state open --json number | ConvertFrom-Json
-        if ($dup.Count -gt 0) { Fail "issue с таким title уже существует: #$($dup[0].number) — дубли не создаём" }
+        $originUrl = (git remote get-url origin | Out-String).Trim()
+        $m = [regex]::Match($originUrl, 'github\.com/([^/]+)/([^/]+?)(\.git)?$')
+        if (-not $m.Success) { Fail "не удалось разобрать origin: $originUrl" }
+        $owner = $m.Groups[1].Value; $repo = $m.Groups[2].Value
 
-        gh issue create --title $Title --body $Body --assignee $Assignee 2>&1 | Out-Null
-        # GitHub мог создать issue и вернуть ошибку на сопутствующем запросе — проверяем факт по title
-        $found = gh issue list --search $search --state open --json number | ConvertFrom-Json
-        if ($found.Count -eq 0) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
-        $createdNumber = $found[0].number
+        gh issue create --title $Title --body $Body --assignee $Assignee 2>$null | ForEach-Object {
+            $u = [regex]::Match($_, 'issues/(\d+)')
+            if ($u.Success) { $script:createdNumber = [int]$u.Groups[1].Value }
+        }
+        if (-not $script:createdNumber) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
 
-        Add-Card $p $cfg.Org $cfg.Repo $createdNumber
-        Set-Status $p $createdNumber 'Backlog'
-        Write-Host "OK: issue #$createdNumber создана и добавлена в Backlog (rule RB-005)."
+        Add-Card $p $owner $repo $script:createdNumber
+        Write-Host "OK: issue #$script:createdNumber создана и добавлена в Backlog (rule RB-005)."
     }
 
     'Assign' {
@@ -239,22 +206,6 @@ switch ($PSCmdlet.ParameterSetName) {
         gh issue edit $Issue --add-assignee $AssigneeTo
         if ($LASTEXITCODE -ne 0) { Fail 'assignee не назначен (rule RB-002: не имитируй выполненный шаг)' }
         Write-Host "OK: issue #$Issue, assignee: $AssigneeTo (rule RB-005)"
-    }
-
-    'Remove' {
-        # Убрать карточку-дубликат с доски (rule RB-005)
-        $cfg = Get-Config
-        $p = Get-Project $cfg
-
-        $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $Issue }
-        if (-not $item) { Fail "issue #$Issue не найдена на доске" }
-
-        $q = @{
-            query = 'mutation($p:ID!,$i:ID!){ deleteProjectV2Item(input:{projectId:$p,itemId:$i}){ deletedItemId } }'
-            variables = @{ p = $p.Project.id; i = $item.id }
-        } | ConvertTo-Json -Compress
-        (Invoke-Gh $q) | Out-Null
-        Write-Host "OK: карточка issue #$Issue удалена с доски (rule RB-005)"
     }
 
     'Move' {
