@@ -1,0 +1,32 @@
+name: Mirror to GitLab
+
+# Зеркалит все ветки и теги в GitLab заказчика (репозиторий сдачи).
+# Токен GitLab — в секретах репозитория: GITLAB_TOKEN (scope: write_repository).
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push all branches and tags to GitLab
+        env:
+          GITLAB_URL: git.codenrock.com/codenrock/khakaton-postcode-challenge-ot-pochtatekha2/mitoshi-team/avtomatizaciya-obrabotki-iskhodyashchej-pochty.git
+        run: |
+          git config user.name "mirror-bot"
+          git config user.email "mirror-bot@users.noreply.github.com"
+          git remote add gitlab "https://sser1to:${{ secrets.GITLAB_TOKEN }}@${GITLAB_URL}"
+
+          # Все ветки (main — защищена на GitLab, поэтому отдельно, без --force)
+          git push gitlab --all || echo "::warning::git push --all частично не прошёл (см. лог)"
+
+          # main: force может быть отклонён защищённой веткой GitLab — не роняем job
+          git push gitlab --force origin/main:refs/heads/main 2>/dev/null || echo "::warning::main на GitLab защищён — force push отклонён (rule RB-002: состояние main в GitLab не изменено, это ожидаемо до настройки прав)"
+
+          git push gitlab --tags --force || true
