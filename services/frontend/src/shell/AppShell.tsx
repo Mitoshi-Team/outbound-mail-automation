@@ -1,20 +1,13 @@
-import { PageHeader, SearchBar, ShipmentCard, ContainerCard, WarningBanner } from "../ui";
+import { Registration } from "../features/registration/Registration";
+import { PageHeader, ContainerCard, WarningBanner } from "../ui";
 import { useAppStore } from "../store/useAppStore";
-
-type Props = {
-  barcode: string;
-  onBarcodeChange: (value: string) => void;
-  onLookup: () => void;
-};
 
 /**
  * Каркас рабочего места оператора (единый экран):
  * сканер — глобальный вход; центр — карточка отправления;
  * правая колонка — ёмкости; нижняя панель — статусы вывоза.
  */
-export function AppShell({ barcode, onBarcodeChange, onLookup }: Props) {
-  const shipment = useAppStore((s) => s.shipment);
-  const shipmentError = useAppStore((s) => s.shipmentError);
+export function AppShell({ containerError }: { containerError: string | null }) {
   const containers = useAppStore((s) => s.containers);
 
   return (
@@ -24,33 +17,12 @@ export function AppShell({ barcode, onBarcodeChange, onLookup }: Props) {
         notice="Все данные в системе вымышленные (сгенерированы для хакатона)."
       />
 
-      <section style={{ margin: "12px 0" }}>
-        <SearchBar
-          value={barcode}
-          onChange={onBarcodeChange}
-          onSubmit={onLookup}
-          placeholder="Штриховой идентификатор отправления (скан или ручной ввод)"
-        />
-      </section>
-
-      <div className="ui-layout">
-        <div>
-          {shipmentError && (
-            <WarningBanner tone="error">
-              {shipmentError} — отправление не попадает ни в одну ёмкость; можно повторить скан
-              или перейти к ручному вводу.
-            </WarningBanner>
-          )}
-          {shipment ? (
-            <ShipmentCard shipment={shipment} />
-          ) : (
-            !shipmentError && <p>Отсканируйте ШИ отправления, чтобы начать обработку.</p>
-          )}
-        </div>
-
+      <div className="ui-layout" style={{ marginTop: 12 }}>
+        <Registration />
         <aside>
           <h2>Ёмкости исходящей почты</h2>
-          {containers.length === 0 && <p>Ёмкостей пока нет.</p>}
+          {containerError && <WarningBanner tone="error">{containerError}</WarningBanner>}
+          {!containerError && containers.length === 0 && <p>Ёмкостей пока нет.</p>}
           {containers.map((c) => (
             <ContainerCard key={c.id} container={c} />
           ))}
