@@ -1,0 +1,30 @@
+/* Дизайн-токены UI-kit — единственный источник стиля.
+   Меняются здесь и только здесь (RS: forbid magic values в компонентах). */
+
+:root {
+  /* Палитра */
+  --color-primary: #1a56db;
+  --color-primary-dark: #1441a8;
+  --color-bg: #f5f6fa;
+  --color-surface: #ffffff;
+  --color-text: #1a1a1a;
+  --color-muted: #6b7280;
+  --color-error: #b00020;
+  --color-warning: #b45309;
+  --color-success: #0e8a16;
+  --color-border: #d1d5db;
+
+  /* Типографика */
+  --font: "Segoe UI", Arial, sans-serif;
+  --font-size-base: 15px;
+  --font-size-h1: 22px;
+  --font-size-h2: 17px;
+
+  /* Отступы и формы */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --radius: 8px;
+  --shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}

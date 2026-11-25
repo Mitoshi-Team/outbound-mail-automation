@@ -1,0 +1,246 @@
+/* Стили UI-kit компонентов. Классы ui-* — только из кита, самодельная вёрстка запрещена. */
+
+body {
+  font-family: var(--font);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* --- PageHeader --- */
+.ui-page-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 2px solid var(--color-primary);
+  padding-bottom: var(--space-2);
+}
+
+.ui-page-header__title {
+  font-size: var(--font-size-h1);
+  margin: 0;
+}
+
+.ui-page-header__notice {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+/* --- SearchBar --- */
+.ui-search-bar {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.ui-search-bar__input {
+  flex: 1;
+  font-size: var(--font-size-base);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+/* --- Button --- */
+.ui-button {
+  font-size: var(--font-size-base);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.ui-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ui-button--primary {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.ui-button--secondary {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+
+.ui-button--danger {
+  background: var(--color-error);
+  color: #fff;
+}
+
+/* --- Card --- */
+.ui-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.ui-card__title {
+  font-size: var(--font-size-h2);
+  margin: 0 0 var(--space-2);
+}
+
+/* --- ShipmentCard / определения полей --- */
+.ui-fields {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.ui-fields dt {
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.ui-fields dd {
+  margin: 0;
+}
+
+.ui-fields dd.modified {
+  background: #fff7e0;
+  border: 1px solid var(--color-warning);
+  border-radius: 4px;
+  padding: 0 var(--space-1);
+}
+
+/* --- StatusChip --- */
+.ui-status-chip {
+  display: inline-block;
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--color-border);
+}
+
+.ui-status-chip--ok {
+  background: var(--color-success);
+  color: #fff;
+}
+
+.ui-status-chip--progress {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.ui-status-chip--warn {
+  background: var(--color-warning);
+  color: #fff;
+}
+
+/* --- WarningBanner --- */
+.ui-banner {
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.ui-banner--error {
+  background: #fdecea;
+  color: var(--color-error);
+  border: 1px solid var(--color-error);
+}
+
+.ui-banner--warning {
+  background: #fff7e0;
+  color: var(--color-warning);
+  border: 1px solid var(--color-warning);
+}
+
+.ui-banner--info {
+  background: #e8f0fe;
+  color: var(--color-primary-dark);
+  border: 1px solid var(--color-primary);
+}
+
+/* --- WarningBanner --- */
+.ui-banner {
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+/* --- ContainerCard --- */
+.ui-container-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.ui-container-card__progress {
+  height: 8px;
+  background: var(--color-bg);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: var(--space-1) 0;
+}
+
+.ui-container-card__progress-bar {
+  height: 100%;
+  background: var(--color-primary);
+}
+
+.ui-container-card__items {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+/* --- DataTable --- */
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ui-table th,
+.ui-table td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+
+.ui-table th {
+  background: #f0f0f0;
+}
+
+/* --- Modal --- */
+.ui-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 40%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ui-modal {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--space-4);
+  min-width: 320px;
+  max-width: 640px;
+}
+
+/* --- Layout рабочего места --- */
+.ui-layout {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .ui-layout {
+    grid-template-columns: 1fr;
+  }
+}

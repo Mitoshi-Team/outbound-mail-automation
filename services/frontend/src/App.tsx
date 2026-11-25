@@ -1,87 +1,56 @@
 import { useEffect, useState } from "react";
-import { getShipment, listContainers } from "./api";
-import type { Container, Shipment } from "./types";
+
+import { api } from "./shared/api/client";
+import { useAppStore } from "./store/useAppStore";
+import { AppShell } from "./shell/AppShell";
+
+// Тело ошибки FastAPI: { detail: string } — текст показываем оператору как есть (BR-008)
+function extractDetail(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object" && "detail" in error) {
+    return String((error as { detail: unknown }).detail);
+  }
+  return String(error);
+}
 
 export default function App() {
   const [barcode, setBarcode] = useState("");
-  const [shipment, setShipment] = useState<Shipment | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [containers, setContainers] = useState<Container[]>([]);
+  const setShipment = useAppStore((s) => s.setShipment);
+  const setShipmentError = useAppStore((s) => s.setShipmentError);
+  const setContainers = useAppStore((s) => s.setContainers);
 
-  const refreshContainers = () => {
-    listContainers()
-      .then((r) => setContainers(r.containers))
-      .catch((e: Error) => setError(e.message));
+  const refreshContainers = async () => {
+    const { data, error } = await api.GET("/api/containers");
+    if (error === undefined && data) {
+      setContainers(data.containers);
+      return;
+    }
+    setShipmentError(extractDetail(error ?? "Не удалось получить ёмкости"));
   };
 
-  useEffect(refreshContainers, []);
+  useEffect(() => {
+    void refreshContainers();
+    // Загрузка ёмкостей при монтировании рабочего места — один раз
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const lookup = async () => {
-    setError(null);
+    setShipmentError(null);
     setShipment(null);
-    if (!barcode.trim()) return;
-    try {
-      setShipment(await getShipment(barcode.trim()));
-    } catch (e) {
-      setError((e as Error).message);
+    const value = barcode.trim();
+    if (!value) return;
+
+    const { data, error } = await api.GET("/api/shipments/{barcode}", {
+      params: { path: { barcode: value } },
+    });
+    if (error === undefined && data) {
+      setShipment(data);
+      return;
     }
+    setShipmentError(extractDetail(error ?? "Отправление не найдено"));
   };
 
   return (
-    <main>
-      <h1>Исходящая почта — рабочее место оператора</h1>
-      <p>
-        <em>Все данные в системе вымышленные (сгенерированы для хакатона).</em>
-      </p>
-
-      <section>
-        <h2>Сканер / ввод ШИ</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void lookup();
-          }}
-        >
-          <input
-            value={barcode}
-            onChange={(e) => setBarcode(e.target.value)}
-            placeholder="Штриховой идентификатор отправления"
-            autoFocus
-          />
-          <button type="submit">Проверить</button>
-        </form>
-      </section>
-
-      {error && <p role="alert" className="error">Ошибка: {error}</p>}
-
-      {shipment && (
-        <section>
-          <h2>Отправление {shipment.barcode}</h2>
-          <dl>
-            <dt>Тип</dt>
-            <dd>{shipment.mail_kind}</dd>
-            <dt>Вес, г</dt>
-            <dd>{shipment.weight_g}</dd>
-            <dt>Категория</dt>
-            <dd>{shipment.category ?? "—"}</dd>
-            <dt>Статус</dt>
-            <dd>{shipment.status}</dd>
-          </dl>
-        </section>
-      )}
-
-      <section>
-        <h2>Ёмкости исходящей почты</h2>
-        {containers.length === 0 && <p>Ёмкостей пока нет.</p>}
-        <ul>
-          {containers.map((c: Container) => (
-            <li key={c.id}>
-              №{c.id} — {c.container_kind} ({c.category}), вес {c.weight_g} г
-              {c.max_weight_g != null ? ` / ${c.max_weight_g} г` : ""} — {c.status}
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+    <AppShell barcode={barcode} onBarcodeChange={setBarcode} onLookup={() => void lookup()} />
   );
 }

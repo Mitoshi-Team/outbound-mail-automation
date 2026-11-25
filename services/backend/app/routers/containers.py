@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.models import Container, ContainerItem
+from app.schemas import ContainerOut, ContainersListOut
 
 router = APIRouter(prefix="/api/containers", tags=["2. Формирование ёмкостей"])
 
@@ -24,23 +25,23 @@ class ItemIn(BaseModel):
     weight_g: int
 
 
-def to_dict(c: Container, items: list[ContainerItem]) -> dict:
-    return {
-        "id": c.id,
-        "category": c.category,
-        "container_kind": c.container_kind,
-        "tara_model": c.tara_model,
-        "tara_number": c.tara_number,
-        "seal_number": c.seal_number,
-        "weight_g": c.weight_g,
-        "max_weight_g": c.max_weight_g,
-        "status": c.status,
-        "items": [{"barcode": i.shipment_barcode, "weight_g": i.weight_g} for i in items],
-    }
+def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
+    return ContainerOut(
+        id=c.id,
+        category=c.category,
+        container_kind=c.container_kind,
+        tara_model=c.tara_model,
+        tara_number=c.tara_number,
+        seal_number=c.seal_number,
+        weight_g=c.weight_g,
+        max_weight_g=c.max_weight_g,
+        status=c.status,
+        items=[ContainerItemOut(barcode=i.shipment_barcode, weight_g=i.weight_g) for i in items],
+    )
 
 
-@router.get("")
-async def list_containers(session: AsyncSession = Depends(get_session)) -> dict:
+@router.get("", response_model=ContainersListOut)
+async def list_containers(session: AsyncSession = Depends(get_session)) -> ContainersListOut:
     containers = (
         (await session.execute(select(Container).order_by(Container.id))).scalars().all()
     )
@@ -54,19 +55,19 @@ async def list_containers(session: AsyncSession = Depends(get_session)) -> dict:
     }
 
 
-@router.post("")
+@router.post("", response_model=ContainerOut)
 async def create_container(
     payload: ContainerIn, session: AsyncSession = Depends(get_session)
-) -> dict:
+) -> ContainerOut:
     container = Container(**payload.model_dump())
     session.add(container)
     await session.commit()
     await session.refresh(container)
-    return to_dict(container, [])
+    return ContainerOut.model_validate(container, from_attributes=True)
 
 
-@router.get("/{container_id}")
-async def get_container(container_id: int, session: AsyncSession = Depends(get_session)) -> dict:
+@router.get("/{container_id}", response_model=ContainerOut)
+async def get_container(container_id: int, session: AsyncSession = Depends(get_session)) -> ContainerOut:
     container = await session.get(Container, container_id)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
