@@ -33,12 +33,14 @@ param(
     [ValidateSet('high', 'normal', 'low')]
     [string]$Priority,
     [Parameter(ParameterSetName = 'Create')][string]$Assignee,
-    [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][Parameter(Mandatory, ParameterSetName = 'Assign')][int]$Issue,
+    [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][Parameter(Mandatory, ParameterSetName = 'Assign')][Parameter(Mandatory, ParameterSetName = 'Remove')][int]$Issue,
     [Parameter(ParameterSetName = 'Move', Mandatory)]
     [ValidateSet('Backlog', 'Ready', 'In progress', 'In review', 'Rework', 'Done')]
     [string]$Status,
     # Назначить ответственного на существующую issue (rule RB-005)
     [Parameter(ParameterSetName = 'Assign', Mandatory)][string]$AssigneeTo,
+    # Убрать карточку с доски (дубликат/закрытая задача) — rule RB-005
+    [Parameter(ParameterSetName = 'Remove')][switch]$RemoveCard,
     # Отметить/снять ревьюера в поле Ревьюер карточки — маркер «PR взят на ревью» (rule RB-004)
     [Parameter(ParameterSetName = 'Reviewer', Mandatory)][string]$Reviewer,
     [Parameter(ParameterSetName = 'Reviewer')][switch]$Unassign
@@ -216,13 +218,19 @@ switch ($PSCmdlet.ParameterSetName) {
         $cfg = Get-Config
         $p = Get-Project $cfg
 
-        gh issue create --title $Title --body $Body --assignee $Assignee 2>$null | ForEach-Object {
-            $u = [regex]::Match($_, 'issues/(\d+)')
-            if ($u.Success) { $script:createdNumber = [int]$u.Groups[1].Value }
-        }
-        if (-not $script:createdNumber) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
+        # Защита от дублей: открытая issue с таким же title уже есть?
+        $search = 'in:title "' + $Title + '"'
+        $dup = gh issue list --search $search --state open --json number | ConvertFrom-Json
+        if ($dup.Count -gt 0) { Fail "issue с таким title уже существует: #$($dup[0].number) — дубли не создаём" }
+
+        gh issue create --title $Title --body $Body --assignee $Assignee 2>&1 | Out-Null
+        # GitHub мог создать issue и вернуть ошибку на сопутствующем запросе — проверяем факт по title
+        $found = gh issue list --search $search --state open --json number | ConvertFrom-Json
+        if ($found.Count -eq 0) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
+        $createdNumber = $found[0].number
 
         Add-Card $p $cfg.Org $cfg.Repo $createdNumber
+        Set-Status $p $createdNumber 'Backlog'
         Write-Host "OK: issue #$createdNumber создана и добавлена в Backlog (rule RB-005)."
     }
 
@@ -231,6 +239,22 @@ switch ($PSCmdlet.ParameterSetName) {
         gh issue edit $Issue --add-assignee $AssigneeTo
         if ($LASTEXITCODE -ne 0) { Fail 'assignee не назначен (rule RB-002: не имитируй выполненный шаг)' }
         Write-Host "OK: issue #$Issue, assignee: $AssigneeTo (rule RB-005)"
+    }
+
+    'Remove' {
+        # Убрать карточку-дубликат с доски (rule RB-005)
+        $cfg = Get-Config
+        $p = Get-Project $cfg
+
+        $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $Issue }
+        if (-not $item) { Fail "issue #$Issue не найдена на доске" }
+
+        $q = @{
+            query = 'mutation($p:ID!,$i:ID!){ deleteProjectV2Item(input:{projectId:$p,itemId:$i}){ deletedItemId } }'
+            variables = @{ p = $p.Project.id; i = $item.id }
+        } | ConvertTo-Json -Compress
+        (Invoke-Gh $q) | Out-Null
+        Write-Host "OK: карточка issue #$Issue удалена с доски (rule RB-005)"
     }
 
     'Move' {
