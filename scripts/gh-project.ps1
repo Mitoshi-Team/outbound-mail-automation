@@ -30,10 +30,20 @@ param(
     [Parameter(ParameterSetName = 'List')][switch]$List,
     [Parameter(ParameterSetName = 'Add', Mandatory)][switch]$Add,
     [Parameter(ParameterSetName = 'Add', Mandatory)][string]$Url,
-    [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][int]$Issue,
+    [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][Parameter(Mandatory, ParameterSetName = 'Assign')][int]$Issue,
     [Parameter(ParameterSetName = 'Move', Mandatory)]
     [ValidateSet('Backlog', 'Ready', 'In progress', 'In review', 'Rework', 'Done')]
     [string]$Status,
+    # Создать issue с ответственным и приоритетом (rule RB-005)
+    [Parameter(ParameterSetName = 'Create', Mandatory)][switch]$Create,
+    [Parameter(ParameterSetName = 'Create', Mandatory)][string]$Title,
+    [Parameter(ParameterSetName = 'Create', Mandatory)][string]$Body,
+    [Parameter(ParameterSetName = 'Create', Mandatory)]
+    [ValidateSet('high', 'normal', 'low')]
+    [string]$Priority,
+    [Parameter(ParameterSetName = 'Create')][string]$Assignee,
+    # Назначить ответственного на существующую issue (rule RB-005)
+    [Parameter(ParameterSetName = 'Assign', Mandatory)][string]$AssigneeTo,
     # Отметить/снять ревьюера в поле Reviewer карточки — маркер «PR взят на ревью» (rule RB-004)
     [Parameter(ParameterSetName = 'Reviewer', Mandatory)][string]$Reviewer,
     [Parameter(ParameterSetName = 'Reviewer')][switch]$Unassign
@@ -149,11 +159,27 @@ switch ($PSCmdlet.ParameterSetName) {
     'Add' {
         $cfg = Get-Config
         $p = Get-Project $cfg
+
+        # URL -> owner/repo/номер
+        $m = [regex]::Match($Url, 'github\.com/([^/]+)/([^/]+)/(issues|pull)/(\d+)')
+        if (-not $m.Success) { Fail "не удалось разобрать URL: $Url" }
+        $owner = $m.Groups[1].Value; $repo = $m.Groups[2].Value; $num = [int]$m.Groups[4].Value
+
+        $existing = $p.Project.items.nodes | Where-Object { $_.content.number -eq $num } | Select-Object -First 1
+        if ($existing) { Fail "карточка issue #$num уже на доске (status: $($existing.status.name)) — дубль не добавляем" }
+
         $q = @{
-            query = 'mutation($p:ID!,$u:URL!){ addProjectV2ItemById(input:{projectId:$p,contentId:$u}){ item{ id } } }'
-            variables = @{ p = $p.Project.id; u = $Url }
+            query = 'query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ id } } }'
+            variables = @{ o = $owner; r = $repo; n = $num }
         } | ConvertTo-Json -Compress
-        Write-Host "Карточка добавлена, item-id: $((Invoke-Gh $q).data.addProjectV2ItemById.item.id)"
+        $issueId = (Invoke-Gh $q).data.repository.issue.id
+        if (-not $issueId) { Fail "issue #$num не найдена в $owner/$repo" }
+
+        $q2 = @{
+            query = 'mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }'
+            variables = @{ p = $p.Project.id; c = $issueId }
+        } | ConvertTo-Json -Compress
+        Write-Host "Карточка добавлена, item-id: $((Invoke-Gh $q2).data.addProjectV2ItemById.item.id)"
     }
 
     'Move' {
@@ -183,6 +209,21 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
         if ($moved.id) {
             Write-Host "OK: issue #$Issue -> '$Status' (rule RB-001: статус обновлён сразу после факта)."
         }
+    }
+
+    'Assign' {
+        # Назначить ответственного на существующую issue (rule RB-005)
+        gh issue edit $Issue --add-assignee $AssigneeTo
+        if ($LASTEXITCODE -ne 0) { Fail 'assignee не назначен (rule RB-002: не имитируй выполненный шаг)' }
+        Write-Host "OK: issue #$Issue, assignee: $AssigneeTo (rule RB-005)"
+    }
+
+    'Create' {
+        # Создание issue с ответственным и приоритетом (rule RB-005)
+        $labelArgs = @('--label', "priority: $Priority")
+        gh issue create --title $Title --body $Body --assignee $Assignee @labelArgs
+        if ($LASTEXITCODE -ne 0) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
+        Write-Host "OK: issue создана, assignee: $Assignee, приоритет: $Priority (rule RB-005)"
     }
 
     'Reviewer' {
