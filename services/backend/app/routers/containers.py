@@ -27,9 +27,19 @@ KIND_MAX_WEIGHT_G: dict[str, int] = {
 }
 
 
+# RS-010: конфигурационные константы формирования ёмкостей
+# Префикс ШИ ёмкости: ШИ ёмкости — 16 цифр (BR-007); структура ШПИ из РТМ-0030Е
+# для прототипа не воспроизводится — сервисный префикс «82» + id с ведущими
+# нулями, уникальность гарантируется PK (см. generate_container_barcode).
+CONTAINER_BARCODE_PREFIX = "82"
+CONTAINER_BARCODE_DIGITS = 16
+
+
 class ContainerIn(BaseModel):
     category: str  # заказная / страховая / EMS / сборная / простая...
     container_kind: str  # мешок / ящик / коробка / контейнер / паллета...
+    # Направление — выбор оператора из плана направлений (BR-002, BR-018)
+    direction: str | None = None
     tara_model: str | None = None
     tara_number: str | None = None
     seal_number: str | None = None
@@ -42,9 +52,16 @@ class ItemIn(BaseModel):
     weight_g: int
 
 
+def generate_container_barcode(container_id: int) -> str:
+    """ШИ ёмкости — 16 цифр (BR-007); детерминирован по PK, перепечатка его не меняет."""
+    return f"{CONTAINER_BARCODE_PREFIX}{container_id:0{CONTAINER_BARCODE_DIGITS - len(CONTAINER_BARCODE_PREFIX)}d}"
+
+
 def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
     return ContainerOut(
         id=c.id,
+        barcode=c.barcode,
+        direction=c.direction,
         category=c.category,
         container_kind=c.container_kind,
         tara_model=c.tara_model,
@@ -53,6 +70,7 @@ def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
         weight_g=c.weight_g,
         max_weight_g=c.max_weight_g,
         status=c.status,
+        label_printed=bool(c.label_printed),
         items=[ContainerItemOut(barcode=i.shipment_barcode, weight_g=i.weight_g) for i in items],
     )
 
@@ -91,6 +109,8 @@ async def create_container(
         data["max_weight_g"] = reference_limit
     container = Container(**data)
     session.add(container)
+    await session.flush()  # PK нужен для детерминированного ШИ ёмкости (BR-007)
+    container.barcode = generate_container_barcode(container.id)
     await session.commit()
     await session.refresh(container)
     return ContainerOut.model_validate(container, from_attributes=True)

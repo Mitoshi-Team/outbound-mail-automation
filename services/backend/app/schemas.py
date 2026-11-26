@@ -28,6 +28,8 @@ class ContainerItemOut(BaseModel):
 
 class ContainerOut(BaseModel):
     id: int
+    barcode: str | None = None
+    direction: str | None = None
     category: str
     container_kind: str
     tara_model: str | None = None
@@ -36,6 +38,7 @@ class ContainerOut(BaseModel):
     weight_g: int
     max_weight_g: int | None = None
     status: str
+    label_printed: bool = False
     items: list[ContainerItemOut] = []
 
 
@@ -53,13 +56,6 @@ class ShipmentAddedOut(BaseModel):
 class ContainerClosedOut(BaseModel):
     status: str
     container_id: int
-
-
-class LabelOut(BaseModel):
-    container_id: int
-    document: str
-    format: str
-    status: str
 
 
 class DocumentItemOut(BaseModel):

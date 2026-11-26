@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -31,6 +31,11 @@ class Container(Base):
     __tablename__ = "containers"
 
     id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
+    # ШИ ёмкости — 16 цифр (BR-007), генерируется при создании; перепечатка ярлыка его не меняет
+    barcode: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True)
+    # Направление — выбор оператора (BR-002); в тестовой БД плана направлений нет,
+    # для демо значения — синтетические (BR-014), справочник направлений — change #12
+    direction: Mapped[str | None] = mapped_column(String(255), nullable=True)
     category: Mapped[str] = mapped_column(String(50))  # заказная / страховая / EMS / сборная / простая...
     container_kind: Mapped[str] = mapped_column(String(50))  # мешок / ящик / коробка / контейнер / паллета...
     tara_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -39,6 +44,9 @@ class Container(Base):
     weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     max_weight_g: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed
+    # «Ярлык напечатан» (спека documents, «Первичная печать ярлыка») — повторная
+    # печать флаг не снимает (RS-012: мутация идемпотентна)
+    label_printed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class ContainerItem(Base):
