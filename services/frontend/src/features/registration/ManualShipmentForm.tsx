@@ -1,5 +1,6 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import { SHIPMENT_DRAFT_WEIGHT_PATTERN, SHIPMENT_SEARCH_FOCUS_KEY } from "../../shared/constants";
 import { t } from "../../shared/i18n";
 import { Button, Input } from "../../ui";
 
@@ -21,12 +22,12 @@ export function parseManualShipment(fields: FormData):
   | { ok: false; errors: DraftErrors } {
   const readField = (field: ShipmentField) => String(fields.get(field) ?? "").trim();
   const mailKind = readField("mailKind");
-  const weightText = readField("weightG").replace(/\s/g, "");
-  const weightG = Number(weightText);
+  const weightText = readField("weightG");
+  const weightG = Number(weightText.replace(/[ \u00a0\u202f]/g, ""));
   const errors: DraftErrors = {};
   if (!mailKind) errors.mailKind = "required";
   if (!weightText) errors.weightG = "required";
-  else if (!/^\d+$/.test(weightText) || !Number.isSafeInteger(weightG) || weightG <= 0) {
+  else if (!SHIPMENT_DRAFT_WEIGHT_PATTERN.test(weightText) || !Number.isSafeInteger(weightG) || weightG <= 0) {
     errors.weightG = "invalid";
   }
   if (errors.mailKind || errors.weightG) return { ok: false, errors };
@@ -49,7 +50,15 @@ export function ManualShipmentForm({ barcode }: { barcode: string }) {
   const [errors, setErrors] = useState<DraftErrors>({});
   const [draft, setDraft] = useState<ManualShipmentDraft | null>(null);
   const [editing, setEditing] = useState(true);
+  const formRef = useRef<HTMLFormElement>(null);
   const fields = Object.keys(shipmentFields) as ShipmentField[];
+
+  useEffect(() => {
+    const field = errors.mailKind ? "mailKind" : errors.weightG ? "weightG" : null;
+    if (!field) return;
+    const input = formRef.current?.elements.namedItem(field);
+    if (input instanceof HTMLInputElement) input.focus();
+  }, [errors]);
 
   function saveDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,8 +77,20 @@ export function ManualShipmentForm({ barcode }: { barcode: string }) {
     <section className="manual-shipment">
       <h3 id={titleId}>{t("registration.manual.title")}</h3>
       <p>{t("registration.manual.temporary")}</p>
+      <p>{t("registration.manual.scanHint").replace("{key}", SHIPMENT_SEARCH_FOCUS_KEY)}</p>
       {editing || !draft ? (
-        <form aria-labelledby={titleId} noValidate onSubmit={saveDraft}>
+        <form
+          ref={formRef}
+          aria-labelledby={titleId}
+          noValidate
+          onSubmit={saveDraft}
+          onKeyDown={(event) => {
+            // Сканер-клавиатура может послать Enter; сохранение черновика должно быть явным.
+            if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+              event.preventDefault();
+            }
+          }}
+        >
           <label>
             {t("registration.manual.barcode")}
             <Input value={barcode} readOnly />
@@ -116,7 +137,7 @@ export function ManualShipmentForm({ barcode }: { barcode: string }) {
               </div>
             ))}
           </dl>
-          <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+          <Button type="button" variant="secondary" autoFocus onClick={() => setEditing(true)}>
             {t("registration.manual.edit")}
           </Button>
         </>

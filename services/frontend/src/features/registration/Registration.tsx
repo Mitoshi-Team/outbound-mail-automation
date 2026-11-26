@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SHIPMENT_SEARCH_FOCUS_KEY } from "../../shared/constants";
 import { t } from "../../shared/i18n";
 import { useAppStore } from "../../store/useAppStore";
 import { Button, SearchBar, ShipmentCard, StatusChip, WarningBanner } from "../../ui";
@@ -34,6 +35,7 @@ export function Registration() {
         <SearchBar value={barcode} onChange={edit} onSubmit={() => scan(barcode)}
           placeholder="Штриховой идентификатор" isLoading={shipmentLoading}
           disabled={shipmentLoading} invalid={shipmentErrorKind === "validation"}
+          focusShortcut={manualOpen ? SHIPMENT_SEARCH_FOCUS_KEY : undefined}
           onClear={() => edit("")} />
       </div>
       <DemoLabel busy={shipmentLoading} onScan={scan} />
