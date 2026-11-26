@@ -23,6 +23,23 @@ const ru = {
   "containers.overflow.suggestion": "Подходит ёмкость",
   "containers.overflow.noSuggestion": "Нет подходящей ёмкости — создайте новую.",
   "containers.loadError": "Не удалось получить ёмкости",
+  "containers.create.direction": "Направление (план направлений, BR-018)",
+  "containers.direction.unset": "— не указано —",
+
+  // Панель документов (способность 3)
+  "documents.panelTitle": "Документы и вывоз",
+  "documents.empty": "Закрытых ёмкостей нет — печать ярлыков доступна после закрытия ёмкости.",
+  "documents.printLabel": "Печать ярлыка",
+  "documents.reprintLabel": "Повторная печать ярлыка",
+  "documents.noDirection": "направление не указано",
+  "documents.printInvoice": "Накладная ф.23а (вся исходящая почта)",
+  "documents.labelPreviewTitle": "Ярлык ёмкости — PDF-превью",
+  "documents.invoicePreviewTitle": "Накладная ф.23а — PDF-превью",
+  "documents.print": "Печать (PDF)",
+  "documents.closePreview": "Закрыть",
+  "documents.retryPrint": "Повторить печать",
+  "documents.printErrorPrefix": "Печать не выполнена",
+  "documents.invoiceLoadErrorPrefix": "Не удалось сформировать накладную",
 } as const;
 
 export type I18nKey = keyof typeof ru;

@@ -10,6 +10,9 @@ function container(partial: Partial<Container> & Pick<Container, "id">): Contain
   return {
     category: "заказная",
     container_kind: "ящик",
+    barcode: null,
+    direction: null,
+    label_printed: false,
     tara_model: null,
     tara_number: null,
     seal_number: null,

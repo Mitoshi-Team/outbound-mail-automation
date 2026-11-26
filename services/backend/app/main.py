@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.config import get_settings
-from app.db import engine, session_factory
+from app.db import engine, ensure_schema_columns, session_factory
 from app.models import Base
 from app.routers import containers, documents, shipments
 from app.seed import load_test_db_if_empty
@@ -20,6 +20,7 @@ async def lifespan(app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+        await ensure_schema_columns(engine)
         async with session_factory() as session:
             loaded = await load_test_db_if_empty(session, get_settings().test_db_csv)
             if loaded:

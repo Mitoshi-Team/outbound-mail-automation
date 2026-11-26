@@ -120,7 +120,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Documents */
+        /**
+         * List Documents
+         * @description Поиск ранее сформированных документов: список ёмкостей с признаком печати ярлыка.
+         */
         get: operations["list_documents_api_documents_get"];
         put?: never;
         post?: never;
@@ -137,10 +140,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Reprint Label
+         * @description Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «не для печати» (BR-016).
+         */
+        get: operations["reprint_label_api_documents_containers__container_id__label_get"];
         put?: never;
-        /** Label */
-        post: operations["label_api_documents_containers__container_id__label_post"];
+        /**
+         * Print Label
+         * @description Первичная печать ярлыка ёмкости (спека documents, «Первичная печать ярлыка»).
+         */
+        post: operations["print_label_api_documents_containers__container_id__label_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/outgoing-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Outgoing Invoice
+         * @description Накладная ф.23а на всю исходящую почту — только количества (BR-010, SC-001 шаг 8).
+         */
+        get: operations["outgoing_invoice_api_documents_outgoing_invoice_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -174,6 +204,8 @@ export interface components {
             category: string;
             /** Container Kind */
             container_kind: string;
+            /** Direction */
+            direction?: string | null;
             /** Tara Model */
             tara_model?: string | null;
             /** Tara Number */
@@ -199,6 +231,10 @@ export interface components {
         ContainerOut: {
             /** Id */
             id: number;
+            /** Barcode */
+            barcode?: string | null;
+            /** Direction */
+            direction?: string | null;
             /** Category */
             category: string;
             /** Container Kind */
@@ -215,6 +251,11 @@ export interface components {
             max_weight_g?: number | null;
             /** Status */
             status: string;
+            /**
+             * Label Printed
+             * @default false
+             */
+            label_printed: boolean;
             /**
              * Items
              * @default []
@@ -257,17 +298,6 @@ export interface components {
             shipment_barcode: string;
             /** Weight G */
             weight_g: number;
-        };
-        /** LabelOut */
-        LabelOut: {
-            /** Container Id */
-            container_id: number;
-            /** Document */
-            document: string;
-            /** Format */
-            format: string;
-            /** Status */
-            status: string;
         };
         /** ShipmentListOut */
         ShipmentListOut: {
@@ -556,7 +586,7 @@ export interface operations {
             };
         };
     };
-    label_api_documents_containers__container_id__label_post: {
+    reprint_label_api_documents_containers__container_id__label_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -573,7 +603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LabelOut"];
+                    "text/html": string;
                 };
             };
             /** @description Validation Error */
@@ -583,6 +613,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    print_label_api_documents_containers__container_id__label_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                container_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    outgoing_invoice_api_documents_outgoing_invoice_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
                 };
             };
         };

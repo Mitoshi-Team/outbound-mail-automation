@@ -6,5 +6,4 @@ export type Shipment = components["schemas"]["ShipmentOut"];
 export type ShipmentList = components["schemas"]["ShipmentListOut"];
 export type Container = components["schemas"]["ContainerOut"];
 export type ContainerItem = components["schemas"]["ContainerItemOut"];
-export type Label = components["schemas"]["LabelOut"];
 export type DocumentItem = components["schemas"]["DocumentItemOut"];

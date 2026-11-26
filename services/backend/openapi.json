@@ -299,6 +299,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "List Documents",
+        "description": "Поиск ранее сформированных документов: список ёмкостей с признаком печати ярлыка.",
         "operationId": "list_documents_api_documents_get",
         "responses": {
           "200": {
@@ -319,8 +320,9 @@
         "tags": [
           "3. Документы и вывоз"
         ],
-        "summary": "Label",
-        "operationId": "label_api_documents_containers__container_id__label_post",
+        "summary": "Print Label",
+        "description": "Первичная печать ярлыка ёмкости (спека documents, «Первичная печать ярлыка»).",
+        "operationId": "print_label_api_documents_containers__container_id__label_post",
         "parameters": [
           {
             "name": "container_id",
@@ -336,9 +338,9 @@
           "200": {
             "description": "Successful Response",
             "content": {
-              "application/json": {
+              "text/html": {
                 "schema": {
-                  "$ref": "#/components/schemas/LabelOut"
+                  "type": "string"
                 }
               }
             }
@@ -349,6 +351,69 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Reprint Label",
+        "description": "Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «не для печати» (BR-016).",
+        "operationId": "reprint_label_api_documents_containers__container_id__label_get",
+        "parameters": [
+          {
+            "name": "container_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Container Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/outgoing-invoice": {
+      "get": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Outgoing Invoice",
+        "description": "Накладная ф.23а на всю исходящую почту — только количества (BR-010, SC-001 шаг 8).",
+        "operationId": "outgoing_invoice_api_documents_outgoing_invoice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -388,6 +453,17 @@
           "container_kind": {
             "type": "string",
             "title": "Container Kind"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
           },
           "tara_model": {
             "anyOf": [
@@ -470,6 +546,28 @@
             "type": "integer",
             "title": "Id"
           },
+          "barcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Barcode"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
           "category": {
             "type": "string",
             "title": "Category"
@@ -529,6 +627,11 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "label_printed": {
+            "type": "boolean",
+            "title": "Label Printed",
+            "default": false
           },
           "items": {
             "items": {
@@ -649,34 +752,6 @@
           "weight_g"
         ],
         "title": "ItemIn"
-      },
-      "LabelOut": {
-        "properties": {
-          "container_id": {
-            "type": "integer",
-            "title": "Container Id"
-          },
-          "document": {
-            "type": "string",
-            "title": "Document"
-          },
-          "format": {
-            "type": "string",
-            "title": "Format"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          }
-        },
-        "type": "object",
-        "required": [
-          "container_id",
-          "document",
-          "format",
-          "status"
-        ],
-        "title": "LabelOut"
       },
       "ShipmentListOut": {
         "properties": {

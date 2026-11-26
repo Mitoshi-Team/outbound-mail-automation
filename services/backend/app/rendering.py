@@ -1,0 +1,113 @@
+"""HTML-шаблоны печатных форм: ярлык ёмкости и накладная ф.23а.
+
+Печать — через headless-печать HTML (BR-011): бэкенд отдаёт готовый HTML,
+фронт показывает его в iframe и печатает средствами браузера (PDF). Шаблоны —
+простые f-строки без новых зависимостей (RS-003); все значения данных
+экранируются — модель тары и направление вводит оператор (RSec: HTML-инъекция).
+"""
+
+import time
+
+from html import escape
+
+# RS-010: конфигурационные константы печатных форм
+WATERMARK_TEXT = "не для печати"
+SYNTHETIC_NOTICE = "Данные вымышленные (демо прототипа, BR-014)"
+LABEL_TITLE = "Ярлык ёмкости"
+# Титул — как в руководстве СИП («накладная ф.23-а», reference/): коды форм не
+# выдумываем — форма видна заказчику (замечание ревью PR #15: «0-3а-п» нет в материалах кейса)
+INVOICE_TITLE = "Накладная ф.23а"
+INVOICE_NO_DIRECTIONS_TITLE = "Ведомость количеств"
+DIRECTION_ABSENT = "не указано"
+
+_PRINT_CSS = """
+  @page { margin: 12mm; }
+  body { font-family: Arial, sans-serif; color: #000; margin: 0; }
+  .doc { max-width: 700px; margin: 0 auto; }
+  .doc h1 { font-size: 18px; text-align: center; margin: 0 0 4px; }
+  .doc .subtitle { text-align: center; color: #444; font-size: 12px; margin: 0 0 12px; }
+  .doc table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .doc td, .doc th { border: 1px solid #000; padding: 4px 8px; font-size: 13px; text-align: left; }
+  .doc th { background: #eee; }
+  .doc .barcode { font-family: "Courier New", monospace; font-size: 22px;
+                  letter-spacing: 3px; text-align: center; padding: 8px;
+                  border: 2px solid #000; margin: 12px 0; font-weight: bold; }
+  .doc .marks { margin-top: 8px; font-size: 14px; font-weight: bold; }
+  .doc .notice { color: #666; font-size: 10px; margin-top: 16px; }
+  .doc .watermark { position: fixed; top: 45%; left: 50%; transform:
+                    translate(-50%, -50%) rotate(-30deg); font-size: 60px;
+                    color: rgba(200, 0, 0, 0.25); white-space: nowrap;
+                    z-index: -1; font-weight: bold; }
+"""
+
+_CSS = f"<style>{_PRINT_CSS}</style>"
+
+
+def _page(title: str, body: str, watermark: bool) -> str:
+    """Каркас печатной страницы; при повторной печати — водяной знак (BR-016)."""
+    mark = f'<div class="watermark">{escape(WATERMARK_TEXT)}</div>' if watermark else ""
+    return f"<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'><title>{escape(title)}</title>{_CSS}</head><body>{mark}<div class='doc'>{body}</div></body></html>"
+
+
+def render_label_html(
+    *,
+    container_barcode: str | None,
+    direction: str | None,
+    kind: str,
+    category: str,
+    gross_weight_g: int,
+    marks: list[str],
+    reprint: bool,
+) -> str:
+    """Ярлык ёмкости: направление, вес брутто, вид вложения, отметки, ШИ (BR-015)."""
+    marks_html = ", ".join(escape(m) for m in marks)
+    body = f"""
+    <h1>{escape(LABEL_TITLE)}</h1>
+    <p class="subtitle">{escape(SYNTHETIC_NOTICE)}</p>
+    <div class="barcode">{escape(container_barcode or "—")}</div>
+    <table>
+      <tr><th>Направление</th><td>{escape(direction or DIRECTION_ABSENT)}</td></tr>
+      <tr><th>Вид вложения</th><td>{escape(category)}</td></tr>
+      <tr><th>Вид ёмкости</th><td>{escape(kind)}</td></tr>
+      <tr><th>Вес брутто, г</th><td>{gross_weight_g}</td></tr>
+      <tr><th>Отметки</th><td>{marks_html}</td></tr>
+    </table>
+"""
+    return _page(LABEL_TITLE, body, watermark=reprint)
+
+
+def render_invoice_html(
+    *,
+    container_rows: list[tuple[str, int]],
+    shipment_rows: list[tuple[str, int]],
+    reprint: bool = False,
+) -> str:
+    """Накладная ф.23а — только количества по видам ёмкостей и отправлений (BR-010).
+
+    Штриховые идентификаторы в накладную не включаются: водитель принимает
+    почту по счёту (BR-010).
+    """
+    generated = time.strftime("%d.%m.%Y %H:%M")
+
+    def _rows(rows: list[tuple[str, int]]) -> str:
+        if not rows:
+            return "<tr><td colspan='2'>нет</td></tr>"
+        return "".join(f"<tr><td>{escape(kind)}</td><td>{qty}</td></tr>" for kind, qty in rows)
+
+    total_containers = sum(q for _, q in container_rows)
+    total_shipments = sum(q for _, q in shipment_rows)
+    body = f"""
+    <h1>{escape(INVOICE_TITLE)}</h1>
+    <p class="subtitle">{escape(INVOICE_NO_DIRECTIONS_TITLE)} · сформирована {escape(generated)} · {escape(SYNTHETIC_NOTICE)}</p>
+    <table>
+      <tr><th>Ёмкости по видам</th><th>Количество</th></tr>
+      {_rows(container_rows)}
+      <tr><th><b>Всего ёмкостей</b></th><th>{total_containers}</th></tr>
+    </table>
+    <table>
+      <tr><th>Отправления по видам</th><th>Количество</th></tr>
+      {_rows(shipment_rows)}
+      <tr><th><b>Всего отправлений</b></th><th>{total_shipments}</th></tr>
+    </table>
+"""
+    return _page(INVOICE_TITLE, body, watermark=reprint)
