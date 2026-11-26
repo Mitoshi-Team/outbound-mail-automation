@@ -51,12 +51,12 @@ export async function createContainer(input: NewContainer): Promise<boolean> {
     return false;
   }
 
-  // weight_g обязателен в контракте: новая ёмкость всегда пустая (0), дальше вес считает бэкенд
   const { error } = await api.POST("/api/containers", {
     body: {
       category: input.category,
       container_kind: input.container_kind,
-      weight_g: 0,
+      // Масса тары вводится в реквизитах (change #10); новая ёмкость пустая — тара по умолчанию 0
+      tara_weight_g: 0,
       ...(input.direction ? { direction: input.direction } : {}),
       ...(input.tara_model ? { tara_model: input.tara_model } : {}),
       ...(limit.value != null ? { max_weight_g: limit.value } : {}),
@@ -115,4 +115,68 @@ export async function closeContainer(containerId: number): Promise<void> {
     containerId,
     itemWeightG: 0,
   });
+}
+
+export interface ContainerDetailsInput {
+  content_kind: string | null;
+  category: string;
+  container_kind: string;
+  tara_model: string | null;
+  tara_number: string | null;
+  seal_number: string | null;
+  /** Масса тары как введена оператором; пустая строка = не менять (RS-011) */
+  tara_weight_raw: string;
+}
+
+/**
+ * Сохранить реквизиты открытой ёмкости (спека containers, «Сохранение
+ * реквизитов»). Некорректная масса тары — ошибка до запроса (RS-011).
+ * Возвращает текст ошибки или null при успехе.
+ */
+export async function saveContainerDetails(
+  containerId: number,
+  input: ContainerDetailsInput,
+): Promise<string | null> {
+  const parse = parseWeightLimitG(input.tara_weight_raw);
+  if (!parse.ok) return t("containers.details.invalidTaraWeight");
+
+  const { error } = await api.PUT("/api/containers/{container_id}/details", {
+    params: { path: { container_id: containerId } },
+    body: {
+      content_kind: input.content_kind,
+      category: input.category,
+      container_kind: input.container_kind,
+      tara_model: input.tara_model,
+      tara_number: input.tara_number,
+      seal_number: input.seal_number,
+      ...(parse.value != null ? { tara_weight_g: parse.value } : {}),
+    },
+  });
+  if (error === undefined) {
+    await loadContainers();
+    return null;
+  }
+  return extractDetail(error);
+}
+
+/**
+ * Отправить негабаритное отправление в виртуальную группу РПО (BR-004, SC-010):
+ * открытая группа переиспользуется (RS-012), затем вложение обычным порядком —
+ * его предупреждение об отказе панель показывает из store.
+ */
+export async function sendToRpoGroup(): Promise<void> {
+  const { shipment, setContainerWarning } = useAppStore.getState();
+  if (!shipment) return;
+
+  const { data, error } = await api.POST("/api/containers/rpo-group");
+  if (error !== undefined || !data) {
+    setContainerWarning({
+      message: extractDetail(error),
+      containerId: -1,
+      itemWeightG: shipment.weight_g,
+    });
+    return;
+  }
+  // Вложение — тот же контракт, что и для физических ёмкостей; лимита у группы нет (BR-003)
+  await addShipmentToContainer(data.id);
 }

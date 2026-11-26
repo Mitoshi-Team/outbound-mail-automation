@@ -59,6 +59,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/containers/rpo-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ensure Rpo Group
+         * @description Виртуальная группа РПО для негабарита (BR-004, SC-010).
+         *
+         *     RS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.
+         *     Руководство СИП п. 3.1.2.3: вид вложения «С рег. отправлениями»,
+         *     модель тары «Без тары» ставится системой.
+         */
+        post: operations["ensure_rpo_group_api_containers_rpo_group_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/containers/{container_id}": {
         parameters: {
             query?: never;
@@ -69,6 +93,26 @@ export interface paths {
         /** Get Container */
         get: operations["get_container_api_containers__container_id__get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/containers/{container_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Container Details
+         * @description Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).
+         */
+        put: operations["update_container_details_api_containers__container_id__details_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -157,6 +201,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/containers/{container_id}/f16": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reprint F16
+         * @description Повторная печать ф.16 — водяной знак «не для печати» (BR-016).
+         */
+        get: operations["reprint_f16_api_documents_containers__container_id__f16_get"];
+        put?: never;
+        /**
+         * Print F16
+         * @description Первичная печать ф.16 на группу РПО (BR-004, SC-010).
+         */
+        post: operations["print_f16_api_documents_containers__container_id__f16_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/outgoing-invoice": {
         parameters: {
             query?: never;
@@ -198,6 +266,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ContainerDetailsIn
+         * @description Реквизиты ёмкости (спека containers, «Реквизиты ёмкости»).
+         *
+         *     Частичное обновление: None — поле не меняется; обязательность состава
+         *     проверяется на закрытии, не здесь (оператор наполняет реквизиты постепенно).
+         */
+        ContainerDetailsIn: {
+            /** Content Kind */
+            content_kind?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Container Kind */
+            container_kind?: string | null;
+            /** Tara Model */
+            tara_model?: string | null;
+            /** Tara Number */
+            tara_number?: string | null;
+            /** Seal Number */
+            seal_number?: string | null;
+            /** Tara Weight G */
+            tara_weight_g?: number | null;
+        };
         /** ContainerIn */
         ContainerIn: {
             /** Category */
@@ -206,6 +297,8 @@ export interface components {
             container_kind: string;
             /** Direction */
             direction?: string | null;
+            /** Content Kind */
+            content_kind?: string | null;
             /** Tara Model */
             tara_model?: string | null;
             /** Tara Number */
@@ -213,10 +306,10 @@ export interface components {
             /** Seal Number */
             seal_number?: string | null;
             /**
-             * Weight G
+             * Tara Weight G
              * @default 0
              */
-            weight_g: number;
+            tara_weight_g: number;
             /** Max Weight G */
             max_weight_g?: number | null;
         };
@@ -239,12 +332,19 @@ export interface components {
             category: string;
             /** Container Kind */
             container_kind: string;
+            /** Content Kind */
+            content_kind?: string | null;
             /** Tara Model */
             tara_model?: string | null;
             /** Tara Number */
             tara_number?: string | null;
             /** Seal Number */
             seal_number?: string | null;
+            /**
+             * Tara Weight G
+             * @default 0
+             */
+            tara_weight_g: number;
             /** Weight G */
             weight_g: number;
             /** Max Weight G */
@@ -325,6 +425,11 @@ export interface components {
             delivery_method?: string | null;
             /** Origin Flag */
             origin_flag?: string | null;
+            /**
+             * Oversize
+             * @default false
+             */
+            oversize: boolean;
             /** Status */
             status: string;
         };
@@ -465,6 +570,26 @@ export interface operations {
             };
         };
     };
+    ensure_rpo_group_api_containers_rpo_group_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerOut"];
+                };
+            };
+        };
+    };
     get_container_api_containers__container_id__get: {
         parameters: {
             query?: never;
@@ -475,6 +600,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_container_details_api_containers__container_id__details_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                container_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainerDetailsIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -618,6 +778,68 @@ export interface operations {
         };
     };
     print_label_api_documents_containers__container_id__label_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                container_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reprint_f16_api_documents_containers__container_id__f16_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                container_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    print_f16_api_documents_containers__container_id__f16_post: {
         parameters: {
             query?: never;
             header?: never;

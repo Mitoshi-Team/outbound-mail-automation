@@ -21,3 +21,15 @@ export const CONTAINER_STATUS = {
   OPEN: "open",
   CLOSED: "closed",
 } as const;
+
+// Виртуальная ёмкость для негабарита (BR-004): значение — как в бэкенде
+// (app/reference.py: RPO_GROUP_KIND), меняется только вместе с контрактом.
+export const CONTAINER_KIND_RPO_GROUP = "группа РПО";
+
+// Обязательные реквизиты закрытия ёмкости (спека containers, «Реквизиты
+// ёмкости»): правило — как в бэкенде (app/routers/containers.py:
+// REQUIRED_FOR_CLOSE), меняется только вместе с контрактом.
+export const REQUIRED_FOR_CLOSE = {
+  content_kind: "вид вложения",
+  tara_model: "модель тары",
+} as const satisfies Record<string, string>;

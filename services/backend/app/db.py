@@ -14,6 +14,9 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "barcode", "VARCHAR(16)"),
     ("containers", "direction", "VARCHAR(255)"),
     ("containers", "label_printed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    # Реквизиты ёмкости change #10 (спека containers, «Реквизиты ёмкости»)
+    ("containers", "content_kind", "VARCHAR(50)"),
+    ("containers", "tara_weight_g", "BIGINT NOT NULL DEFAULT 0"),
 ]
 
 

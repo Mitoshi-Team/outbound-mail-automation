@@ -26,6 +26,28 @@ const ru = {
   "containers.create.direction": "Направление (план направлений, BR-018)",
   "containers.direction.unset": "— не указано —",
 
+  // Реквизиты ёмкости (change #10)
+  "containers.details.title": "Реквизиты ёмкости",
+  "containers.details.action": "Реквизиты",
+  "containers.details.contentKind": "Вид вложения",
+  "containers.details.category": "Категория",
+  "containers.details.kind": "Вид ёмкости",
+  "containers.details.taraModel": "Модель тары",
+  "containers.details.taraNumber": "Номер тары (если имеется)",
+  "containers.details.sealNumber": "Номер пломбы (если имеется)",
+  "containers.details.taraWeight": "Масса тары, г",
+  "containers.details.save": "Сохранить реквизиты",
+  "containers.details.incomplete": "Закрытие заблокировано — заполните обязательные реквизиты",
+  "containers.details.invalidTaraWeight": "Масса тары — целое число граммов (например, 500). Проверьте ввод — реквизиты не сохранены.",
+
+  // Негабарит → группа РПО (BR-004, SC-010)
+  "containers.rpo.notice": "Отправление не помещается ни в одну ёмкость — сгруппируйте его в группу РПО.",
+  "containers.rpo.action": "В группу РПО",
+  "containers.rpo.notOversize": "В группу РПО вкладываются только негабаритные отправления",
+
+  // Карточка отправления
+  "shipments.oversizeBadge": "Негабарит: не помещается в стандартную тару — направьте в группу РПО (BR-004)",
+
   // Панель документов (способность 3)
   "documents.panelTitle": "Документы и вывоз",
   "documents.empty": "Закрытых ёмкостей нет — печать ярлыков доступна после закрытия ёмкости.",
@@ -40,6 +62,11 @@ const ru = {
   "documents.retryPrint": "Повторить печать",
   "documents.printErrorPrefix": "Печать не выполнена",
   "documents.invoiceLoadErrorPrefix": "Не удалось сформировать накладную",
+  "documents.f16GroupTitle": "Группы РПО (открыто идущие РПО)",
+  "documents.f16OpenRpo": "открыто идущие РПО",
+  "documents.printF16": "Печать ф.16",
+  "documents.reprintF16": "Повторная печать ф.16",
+  "documents.f16PreviewTitle": "Накладная ф.16 — PDF-превью",
 } as const;
 
 export type I18nKey = keyof typeof ru;

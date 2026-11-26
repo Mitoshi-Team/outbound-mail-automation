@@ -5,8 +5,10 @@ iframe и печатает средствами браузера (PDF). Перв
 (фиксирует «ярлык напечатан»), повторная — GET того же шаблона с водяным
 знаком «не для печати» (BR-016). Накладная ф.23а — только количества (BR-010).
 
-Вес брутто ярлыка — вес вложений (weight_g ёмкости): вес тары в данных
-прототипа отсутствует и внесётся, когда появятся её веса (BR-015).
+Вес брутто ярлыка — общая масса ёмкости weight_g: тара + вложения (BR-015,
+масса тары вводится оператором в реквизитах ёмкости, change #10).
+
+Для группы РПО вместо ярлыка печатается накладная ф.16 (BR-004, SC-010).
 """
 
 from collections import Counter
@@ -19,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.marks import container_marks
 from app.models import Container, ContainerItem, Shipment
-from app.rendering import render_invoice_html, render_label_html
+from app.reference import RPO_GROUP_KIND
+from app.rendering import render_f16_html, render_invoice_html, render_label_html
 from app.schemas import DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
@@ -109,6 +112,12 @@ async def print_label(
 ) -> HTMLResponse:
     """Первичная печать ярлыка ёмкости (спека documents, «Первичная печать ярлыка»)."""
     container, shipment_kinds = await _load_label_context(container_id, session)
+    if container.container_kind == RPO_GROUP_KIND:
+        # BR-004: на группу РПО печатается ф.16, ярлыка у неё нет
+        raise HTTPException(
+            status_code=409,
+            detail="Группа РПО не закрывается ярлыком — печатается накладная ф.16 (BR-004)",
+        )
     container.label_printed = True
     # RS-012: повторный POST не создаёт второго эффекта — флаг ставится повторно,
     # состав ярлыка всегда пересчитывается из актуального состояния ёмкости
@@ -119,6 +128,7 @@ async def print_label(
             direction=container.direction,
             kind=container.container_kind,
             category=container.category,
+            content_kind=container.content_kind,
             gross_weight_g=container.weight_g,
             marks=container_marks(container.container_kind, shipment_kinds),
             reprint=False,
@@ -132,14 +142,86 @@ async def reprint_label(
 ) -> HTMLResponse:
     """Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «не для печати» (BR-016)."""
     container, shipment_kinds = await _load_label_context(container_id, session)
+    if container.container_kind == RPO_GROUP_KIND:
+        raise HTTPException(
+            status_code=409,
+            detail="Группа РПО не закрывается ярлыком — печатается накладная ф.16 (BR-004)",
+        )
     return HTMLResponse(
         render_label_html(
             container_barcode=container.barcode,
             direction=container.direction,
             kind=container.container_kind,
             category=container.category,
+            content_kind=container.content_kind,
             gross_weight_g=container.weight_g,
             marks=container_marks(container.container_kind, shipment_kinds),
+            reprint=True,
+        )
+    )
+
+
+async def _load_f16_context(
+    container_id: int, session: AsyncSession
+) -> tuple[Container, list[tuple[str, str, int]]]:
+    """Группа РПО + перечень её отправлений (ШИ, вид, масса); 404/409 — не группа РПО."""
+    container = await session.get(Container, container_id)
+    if container is None:
+        raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    if container.container_kind != RPO_GROUP_KIND:
+        raise HTTPException(
+            status_code=409,
+            detail="Ф.16 формируется на группу РПО (BR-004) — для ёмкости печатается ярлык",
+        )
+    items = (
+        (
+            await session.execute(
+                select(ContainerItem).where(ContainerItem.container_id == container_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    barcodes = [i.shipment_barcode for i in items]
+    kind_by_barcode: dict[str, str] = {}
+    if barcodes:
+        shipments = (
+            (await session.execute(select(Shipment).where(Shipment.barcode.in_(barcodes))))
+            .scalars()
+            .all()
+        )
+        kind_by_barcode = {s.barcode: s.mail_kind for s in shipments}
+    # Отсутствие отправления в БД не теряет строку ф.16 — вид «не определён» (RT-008)
+    rows = [
+        (i.shipment_barcode, kind_by_barcode.get(i.shipment_barcode, SHIPMENT_KIND_UNDEFINED), i.weight_g)
+        for i in items
+    ]
+    return container, rows
+
+
+@router.post("/containers/{container_id}/f16", response_class=HTMLResponse)
+async def print_f16(container_id: int, session: AsyncSession = Depends(get_session)) -> HTMLResponse:
+    """Первичная печать ф.16 на группу РПО (BR-004, SC-010)."""
+    container, rows = await _load_f16_context(container_id, session)
+    return HTMLResponse(
+        render_f16_html(
+            group_barcode=container.barcode,
+            direction=container.direction,
+            items=rows,
+            reprint=False,
+        )
+    )
+
+
+@router.get("/containers/{container_id}/f16", response_class=HTMLResponse)
+async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_session)) -> HTMLResponse:
+    """Повторная печать ф.16 — водяной знак «не для печати» (BR-016)."""
+    container, rows = await _load_f16_context(container_id, session)
+    return HTMLResponse(
+        render_f16_html(
+            group_barcode=container.barcode,
+            direction=container.direction,
+            items=rows,
             reprint=True,
         )
     )

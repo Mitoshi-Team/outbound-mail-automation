@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { CONTAINER_STATUS } from "../shared/constants";
+import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
 import { useAppStore } from "../store/useAppStore";
 import { Button, Card, ContainerCard, Input, WarningBanner } from "../ui";
@@ -8,12 +8,16 @@ import {
   addShipmentToContainer,
   closeContainer,
   createContainer,
+  sendToRpoGroup,
 } from "./containerActions";
+import { ContainerDetailsModal, incompleteRequisitesMessage } from "./ContainerDetailsModal";
 import { defaultMaxWeightG } from "./kindLimits";
 import { parseWeightLimitG } from "./parseWeightLimit";
 import { suggestAlternativeContainer } from "./suggestAlternative";
 
-// Справочники категорий и видов тары (BR-003, BR-005); полная матрица совместимости — change #10.
+// Справочники категорий и видов тары (BR-003, BR-005). Проверки совместимости
+// при вложении НЕ реализованы: матрица BR-005/BR-006 не покрыта задачей —
+// вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).
 const CATEGORY_OPTIONS = ["заказная", "страховая", "EMS", "сборная", "простая"];
 const KIND_OPTIONS = ["мешок", "мешок М", "ящик", "коробка", "газетная пачка", "контейнер", "паллета"];
 
@@ -27,9 +31,9 @@ const DIRECTION_OPTIONS = [
 ];
 
 /**
- * Правая колонка рабочего места (способность 2, change 9-containers-screen):
- * список ёмкостей с наполнением и составом, создание ёмкости, вложение
- * отправления, баннер с причиной отказа и подсказкой другой ёмкости (SC-005).
+ * Правая колонка рабочего места (способность 2, change 9-containers-screen,
+ * реквизиты и негабарит — change 10-container-details): список ёмкостей
+ * с составом, создание, вложение, реквизиты (Modal), группа РПО (SC-005, SC-010).
  */
 export function ContainersPanel() {
   const containers = useAppStore((s) => s.containers);
@@ -45,6 +49,9 @@ export function ContainersPanel() {
   const [maxWeight, setMaxWeight] = useState(() =>
     String(defaultMaxWeightG(KIND_OPTIONS[2]) ?? ""),
   );
+  // Реквизиты (change #10): открытая модалка + предупреждение о недостающих полях
+  const [detailsFor, setDetailsFor] = useState<number | null>(null);
+  const [detailsWarning, setDetailsWarning] = useState<string | null>(null);
 
   /** Смена вида тары: лимит обновляем на справочный, только если оператор
    * не ввёл своё значение (поле пустое или ещё равно справочному прошлого вида). */
@@ -80,9 +87,38 @@ export function ContainersPanel() {
     }
   };
 
+  /** Закрытие: с неполными реквизитами сначала модалка с перечнем недостающих (спека containers). */
+  const requestClose = (containerId: number) => {
+    const container = containers.find((c) => c.id === containerId);
+    const incomplete = container ? incompleteRequisitesMessage(container) : null;
+    if (incomplete) {
+      setDetailsFor(containerId);
+      setDetailsWarning(incomplete);
+      return;
+    }
+    void closeContainer(containerId);
+  };
+
+  // Негабарит (BR-004): не вложен ни в одну ёмкость — баннер с действием «В группу РПО»
+  const oversizeFree =
+    shipment?.oversize === true &&
+    !containers.some((c) => c.items.some((i) => i.barcode === shipment.barcode));
+  const detailsContainer = containers.find((c) => c.id === detailsFor) ?? null;
+
   return (
     <aside>
       <h2>{t("containers.panelTitle")}</h2>
+
+      {oversizeFree && (
+        <WarningBanner tone="warning">
+          <div>{t("containers.rpo.notice")}</div>
+          <div>
+            <Button type="button" onClick={() => void sendToRpoGroup()}>
+              {t("containers.rpo.action")}
+            </Button>
+          </div>
+        </WarningBanner>
+      )}
 
       {warning && (
         <WarningBanner tone="warning">
@@ -103,33 +139,49 @@ export function ContainersPanel() {
         // закрытая ёмкость и уже вложенное отправление — кнопка заблокирована с пояснением.
         const alreadyInside =
           shipment != null && c.items.some((i) => i.barcode === shipment.barcode);
+        const isRpoGroup = c.container_kind === CONTAINER_KIND_RPO_GROUP;
+        // В физическую ёмкость — обычное вложение; в группу РПО — только негабарит (BR-004)
         const disabledReason = !shipment
           ? t("containers.noShipment")
           : c.status !== CONTAINER_STATUS.OPEN
             ? t("containers.closed")
             : alreadyInside
               ? t("containers.alreadyInside")
-              : null;
+              : isRpoGroup && !shipment.oversize
+                ? t("containers.rpo.notOversize")
+                : null;
         return (
           <ContainerCard
             key={c.id}
             container={c}
             actions={
-              <>
-                <Button
-                  type="button"
-                  disabled={disabledReason !== null}
-                  title={disabledReason ?? undefined}
-                  onClick={() => void addShipmentToContainer(c.id)}
-                >
-                  {t("containers.addItem")}
-                </Button>
-                {c.status === CONTAINER_STATUS.OPEN && (
-                  <Button type="button" variant="secondary" onClick={() => void closeContainer(c.id)}>
+              // Группа РПО: реквизиты «Без тары» ставит система (руководство СИП
+              // п. 3.1.2.3), закрытие ей не нужно — ф.16 печатается в панели документов
+              isRpoGroup ? undefined : (
+                <>
+                  <Button
+                    type="button"
+                    disabled={disabledReason !== null}
+                    title={disabledReason ?? undefined}
+                    onClick={() => void addShipmentToContainer(c.id)}
+                  >
+                    {t("containers.addItem")}
+                  </Button>
+                  <Button type="button" variant="secondary" onClick={() => requestClose(c.id)}>
                     {t("containers.close")}
                   </Button>
-                )}
-              </>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setDetailsFor(c.id);
+                      setDetailsWarning(null);
+                    }}
+                  >
+                    {t("containers.details.action")}
+                  </Button>
+                </>
+              )
             }
           />
         );
@@ -183,6 +235,17 @@ export function ContainersPanel() {
           <Button type="submit">{t("containers.create.submit")}</Button>
         </form>
       </Card>
+
+      {detailsContainer && (
+        <ContainerDetailsModal
+          container={detailsContainer}
+          warning={detailsWarning}
+          onClose={() => {
+            setDetailsFor(null);
+            setDetailsWarning(null);
+          }}
+        />
+      )}
     </aside>
   );
 }

@@ -17,6 +17,7 @@ LABEL_TITLE = "Ярлык ёмкости"
 # Титул — как в руководстве СИП («накладная ф.23-а», reference/): коды форм не
 # выдумываем — форма видна заказчику (замечание ревью PR #15: «0-3а-п» нет в материалах кейса)
 INVOICE_TITLE = "Накладная ф.23а"
+F16_TITLE = "Накладная ф.16"
 INVOICE_NO_DIRECTIONS_TITLE = "Ведомость количеств"
 DIRECTION_ABSENT = "не указано"
 
@@ -55,6 +56,7 @@ def render_label_html(
     direction: str | None,
     kind: str,
     category: str,
+    content_kind: str | None,
     gross_weight_g: int,
     marks: list[str],
     reprint: bool,
@@ -67,13 +69,44 @@ def render_label_html(
     <div class="barcode">{escape(container_barcode or "—")}</div>
     <table>
       <tr><th>Направление</th><td>{escape(direction or DIRECTION_ABSENT)}</td></tr>
-      <tr><th>Вид вложения</th><td>{escape(category)}</td></tr>
+      <tr><th>Вид вложения</th><td>{escape(content_kind or category)}</td></tr>
       <tr><th>Вид ёмкости</th><td>{escape(kind)}</td></tr>
       <tr><th>Вес брутто, г</th><td>{gross_weight_g}</td></tr>
       <tr><th>Отметки</th><td>{marks_html}</td></tr>
     </table>
 """
     return _page(LABEL_TITLE, body, watermark=reprint)
+
+
+def render_f16_html(
+    *,
+    group_barcode: str | None,
+    direction: str | None,
+    items: list[tuple[str, str, int]],
+    reprint: bool = False,
+) -> str:
+    """Накладная ф.16 на группу РПО (BR-004): перечень открытых РПО группы.
+
+    В отличие от ф.23а содержит конкретные отправления: водитель принимает
+    открытые РПО по списку с ШИ (ф.23а — только количества, BR-010).
+    """
+    generated = time.strftime("%d.%m.%Y %H:%M")
+    rows = "".join(
+        f"<tr><td>{escape(barcode)}</td><td>{escape(kind)}</td><td>{weight}</td></tr>"
+        for barcode, kind, weight in items
+    ) or "<tr><td colspan='3'>нет</td></tr>"
+    total_weight = sum(w for _, _, w in items)
+    body = f"""
+    <h1>{escape(F16_TITLE)}</h1>
+    <p class="subtitle">Направление: {escape(direction or DIRECTION_ABSENT)} · {escape(generated)} · {escape(SYNTHETIC_NOTICE)}</p>
+    <div class="barcode">{escape(group_barcode or "—")}</div>
+    <table>
+      <tr><th>ШИ отправления</th><th>Вид</th><th>Масса, г</th></tr>
+      {rows}
+      <tr><th colspan='2'><b>Всего отправлений: {len(items)}</b></th><th>{total_weight}</th></tr>
+    </table>
+"""
+    return _page(F16_TITLE, body, watermark=reprint)
 
 
 def render_invoice_html(

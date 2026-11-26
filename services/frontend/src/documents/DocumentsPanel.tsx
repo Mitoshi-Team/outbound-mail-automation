@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { loadContainers } from "../containers/containerActions";
-import { CONTAINER_STATUS } from "../shared/constants";
+import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
@@ -9,7 +9,9 @@ import { Button, Modal, WarningBanner } from "../ui";
 import {
   loadOutgoingInvoice,
   printContainerLabel,
+  printF16,
   reprintContainerLabel,
+  reprintF16,
 } from "./documentActions";
 
 type Preview = { title: string; html: string };
@@ -17,15 +19,18 @@ type Preview = { title: string; html: string };
 /** Цель печати: что повторять при сбое (SC-008 — документ не теряется). */
 export type PrintTarget =
   | { kind: "label"; containerId: number; reprint: boolean }
+  | { kind: "f16"; containerId: number; reprint: boolean }
   | { kind: "invoice" };
 
 export type PrintError = { message: string; target: PrintTarget };
 
 type DocumentsViewProps = {
   closed: Container[];
+  rpoGroups: Container[];
   preview: Preview | null;
   printError: PrintError | null;
   onPrintLabel: (containerId: number, reprint: boolean) => void;
+  onPrintF16: (containerId: number, reprint: boolean) => void;
   onPrintInvoice: () => void;
   onRetry: () => void;
   onClosePreview: () => void;
@@ -39,9 +44,11 @@ type DocumentsViewProps = {
  */
 export function DocumentsView({
   closed,
+  rpoGroups,
   preview,
   printError,
   onPrintLabel,
+  onPrintF16,
   onPrintInvoice,
   onRetry,
   onClosePreview,
@@ -78,6 +85,25 @@ export function DocumentsView({
           {t("documents.printInvoice")}
         </Button>
       </p>
+
+      {rpoGroups.length > 0 && (
+        <section aria-label={t("documents.f16GroupTitle")}>
+          <h3>{t("documents.f16GroupTitle")}</h3>
+          {rpoGroups.map((g) => (
+            <p key={g.id}>
+              <span>
+                №{g.id} · {g.container_kind} · {t("documents.f16OpenRpo")}
+              </span>{" "}
+              <Button type="button" onClick={() => onPrintF16(g.id, false)}>
+                {t("documents.printF16")}
+              </Button>{" "}
+              <Button type="button" variant="secondary" onClick={() => onPrintF16(g.id, true)}>
+                {t("documents.reprintF16")}
+              </Button>
+            </p>
+          ))}
+        </section>
+      )}
 
       {closed.length === 0 ? (
         <p>{t("documents.empty")}</p>
@@ -125,7 +151,11 @@ export function DocumentsView({
  */
 export function DocumentsPanel() {
   const containers = useAppStore((s) => s.containers);
-  const closed = containers.filter((c) => c.status === CONTAINER_STATUS.CLOSED);
+  const closed = containers.filter(
+    (c) => c.status === CONTAINER_STATUS.CLOSED && c.container_kind !== CONTAINER_KIND_RPO_GROUP,
+  );
+  // Группа РПО уезжает открытой (BR-004) — ф.16 доступна и без закрытия
+  const rpoGroups = containers.filter((c) => c.container_kind === CONTAINER_KIND_RPO_GROUP);
 
   const [preview, setPreview] = useState<Preview | null>(null);
   const [printError, setPrintError] = useState<PrintError | null>(null);
@@ -147,6 +177,16 @@ export function DocumentsPanel() {
     setPrintError({ message: result.error, target: { kind: "label", containerId, reprint } });
   };
 
+  const printF16Doc = async (containerId: number, reprint: boolean) => {
+    const result = reprint ? await reprintF16(containerId) : await printF16(containerId);
+    if (result.ok) {
+      setPrintError(null);
+      setPreview({ title: t("documents.f16PreviewTitle"), html: result.html });
+      return;
+    }
+    setPrintError({ message: result.error, target: { kind: "f16", containerId, reprint } });
+  };
+
   const printInvoice = async () => {
     const result = await loadOutgoingInvoice();
     if (result.ok) {
@@ -162,15 +202,18 @@ export function DocumentsPanel() {
     if (!printError) return;
     const target = printError.target;
     if (target.kind === "invoice") void printInvoice();
+    else if (target.kind === "f16") void printF16Doc(target.containerId, target.reprint);
     else void printLabel(target.containerId, target.reprint);
   };
 
   return (
     <DocumentsView
       closed={closed}
+      rpoGroups={rpoGroups}
       preview={preview}
       printError={printError}
       onPrintLabel={(id, reprint) => void printLabel(id, reprint)}
+      onPrintF16={(id, reprint) => void printF16Doc(id, reprint)}
       onPrintInvoice={() => void printInvoice()}
       onRetry={retryPrint}
       onClosePreview={() => setPreview(null)}

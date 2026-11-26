@@ -16,7 +16,9 @@ import { DocumentsView } from "./DocumentsPanel";
 import {
   loadOutgoingInvoice,
   printContainerLabel,
+  printF16,
   reprintContainerLabel,
+  reprintF16,
 } from "./documentActions";
 
 const getMock = vi.mocked(api.GET);
@@ -24,16 +26,37 @@ const postMock = vi.mocked(api.POST);
 
 const closedContainer = {
   id: 7,
-  barcode: "82000000000000007",
+  barcode: "8200000000000007",
   direction: "Москва 101000",
   category: "заказная",
   container_kind: "ящик",
+  content_kind: "С рег. отправлениями",
   tara_model: null,
   tara_number: null,
   seal_number: null,
+  tara_weight_g: 0,
   weight_g: 4000,
   max_weight_g: 10000,
   status: "closed",
+  label_printed: false,
+  items: [],
+} as unknown as Container;
+
+// BR-004: виртуальная группа РПО — ф.16 доступна и без закрытия
+const rpoGroup = {
+  id: 9,
+  barcode: "8200000000000009",
+  direction: null,
+  category: "сборная",
+  container_kind: "группа РПО",
+  content_kind: "С рег. отправлениями",
+  tara_model: "Без тары",
+  tara_number: null,
+  seal_number: null,
+  tara_weight_g: 0,
+  weight_g: 503_000,
+  max_weight_g: null,
+  status: "open",
   label_printed: false,
   items: [],
 } as unknown as Container;
@@ -114,6 +137,32 @@ describe("Ошибка печати — документ не теряется (
   });
 });
 
+describe("Ф.16 на группу РПО (спека containers, BR-004, SC-010)", () => {
+  it("первичная печать — POST f16, повторная — GET с водяным знаком", async () => {
+    postMock.mockResolvedValueOnce({ data: "<html>ф.16</html>", error: undefined } as never);
+    const first = await printF16(9);
+    expect(first).toEqual({ ok: true, html: "<html>ф.16</html>" });
+    expect(postMock).toHaveBeenCalledWith("/api/documents/containers/{container_id}/f16", {
+      params: { path: { container_id: 9 } },
+      parseAs: "text",
+    });
+
+    getMock.mockResolvedValueOnce({ data: "<html>ф.16 повтор</html>", error: undefined } as never);
+    const reprint = await reprintF16(9);
+    expect(reprint).toEqual({ ok: true, html: "<html>ф.16 повтор</html>" });
+    expect(getMock).toHaveBeenCalledWith("/api/documents/containers/{container_id}/f16", {
+      params: { path: { container_id: 9 } },
+      parseAs: "text",
+    });
+  });
+
+  it("отказ ф.16 отдаёт причину — документ не теряется (SC-008)", async () => {
+    postMock.mockResolvedValueOnce({ data: undefined, error: { detail: "нет вложений" } } as never);
+    const failed = await printF16(9);
+    expect(failed).toEqual({ ok: false, error: "нет вложений" });
+  });
+});
+
 describe("Панель документов (рабочее место, SC-008)", () => {
   const noop = () => undefined;
 
@@ -122,8 +171,10 @@ describe("Панель документов (рабочее место, SC-008)"
       <DocumentsView
         closed={[closedContainer]}
         preview={null}
+        rpoGroups={[]}
         printError={null}
         onPrintLabel={noop}
+        onPrintF16={noop}
         onPrintInvoice={noop}
         onRetry={noop}
         onClosePreview={noop}
@@ -141,8 +192,10 @@ describe("Панель документов (рабочее место, SC-008)"
       <DocumentsView
         closed={[]}
         preview={null}
+        rpoGroups={[]}
         printError={null}
         onPrintLabel={noop}
+        onPrintF16={noop}
         onPrintInvoice={noop}
         onRetry={noop}
         onClosePreview={noop}
@@ -157,8 +210,10 @@ describe("Панель документов (рабочее место, SC-008)"
       <DocumentsView
         closed={[{ ...closedContainer, label_printed: true } as unknown as Container]}
         preview={null}
+        rpoGroups={[]}
         printError={null}
         onPrintLabel={noop}
+        onPrintF16={noop}
         onPrintInvoice={noop}
         onRetry={noop}
         onClosePreview={noop}
@@ -173,11 +228,13 @@ describe("Панель документов (рабочее место, SC-008)"
       <DocumentsView
         closed={[closedContainer]}
         preview={null}
+        rpoGroups={[]}
         printError={{
           message: "принтер недоступен",
           target: { kind: "label", containerId: 7, reprint: false },
         }}
         onPrintLabel={noop}
+        onPrintF16={noop}
         onPrintInvoice={noop}
         onRetry={noop}
         onClosePreview={noop}
@@ -189,5 +246,25 @@ describe("Панель документов (рабочее место, SC-008)"
     expect(html).toContain("Повторить печать");
     // Документ не потерян: цель печати (ёмкость) по-прежнему в панели
     expect(html).toContain("№7");
+  });
+
+  it("группа РПО — ф.16 доступна без закрытия (BR-004: группа уезжает открытой)", () => {
+    const html = renderToStaticMarkup(
+      <DocumentsView
+        closed={[]}
+        rpoGroups={[rpoGroup]}
+        preview={null}
+        printError={null}
+        onPrintLabel={noop}
+        onPrintF16={noop}
+        onPrintInvoice={noop}
+        onRetry={noop}
+        onClosePreview={noop}
+      />,
+    );
+
+    expect(html).toContain("Группы РПО");
+    expect(html).toContain("Печать ф.16");
+    expect(html).toContain("Повторная печать ф.16");
   });
 });

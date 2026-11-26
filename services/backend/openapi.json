@@ -152,6 +152,28 @@
         }
       }
     },
+    "/api/containers/rpo-group": {
+      "post": {
+        "tags": [
+          "2. Формирование ёмкостей"
+        ],
+        "summary": "Ensure Rpo Group",
+        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.\nРуководство СИП п. 3.1.2.3: вид вложения «С рег. отправлениями»,\nмодель тары «Без тары» ставится системой.",
+        "operationId": "ensure_rpo_group_api_containers_rpo_group_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContainerOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/containers/{container_id}": {
       "get": {
         "tags": [
@@ -170,6 +192,59 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContainerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/containers/{container_id}/details": {
+      "put": {
+        "tags": [
+          "2. Формирование ёмкостей"
+        ],
+        "summary": "Update Container Details",
+        "description": "Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).",
+        "operationId": "update_container_details_api_containers__container_id__details_put",
+        "parameters": [
+          {
+            "name": "container_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Container Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContainerDetailsIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -399,6 +474,90 @@
         }
       }
     },
+    "/api/documents/containers/{container_id}/f16": {
+      "post": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Print F16",
+        "description": "Первичная печать ф.16 на группу РПО (BR-004, SC-010).",
+        "operationId": "print_f16_api_documents_containers__container_id__f16_post",
+        "parameters": [
+          {
+            "name": "container_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Container Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Reprint F16",
+        "description": "Повторная печать ф.16 — водяной знак «не для печати» (BR-016).",
+        "operationId": "reprint_f16_api_documents_containers__container_id__f16_get",
+        "parameters": [
+          {
+            "name": "container_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Container Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents/outgoing-invoice": {
       "get": {
         "tags": [
@@ -444,17 +603,9 @@
   },
   "components": {
     "schemas": {
-      "ContainerIn": {
+      "ContainerDetailsIn": {
         "properties": {
-          "category": {
-            "type": "string",
-            "title": "Category"
-          },
-          "container_kind": {
-            "type": "string",
-            "title": "Container Kind"
-          },
-          "direction": {
+          "content_kind": {
             "anyOf": [
               {
                 "type": "string"
@@ -463,7 +614,29 @@
                 "type": "null"
               }
             ],
-            "title": "Direction"
+            "title": "Content Kind"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "container_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Kind"
           },
           "tara_model": {
             "anyOf": [
@@ -498,9 +671,92 @@
             ],
             "title": "Seal Number"
           },
-          "weight_g": {
+          "tara_weight_g": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tara Weight G"
+          }
+        },
+        "type": "object",
+        "title": "ContainerDetailsIn",
+        "description": "Реквизиты ёмкости (спека containers, «Реквизиты ёмкости»).\n\nЧастичное обновление: None — поле не меняется; обязательность состава\nпроверяется на закрытии, не здесь (оператор наполняет реквизиты постепенно)."
+      },
+      "ContainerIn": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "container_kind": {
+            "type": "string",
+            "title": "Container Kind"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "content_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Kind"
+          },
+          "tara_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tara Model"
+          },
+          "tara_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tara Number"
+          },
+          "seal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seal Number"
+          },
+          "tara_weight_g": {
             "type": "integer",
-            "title": "Weight G",
+            "minimum": 0.0,
+            "title": "Tara Weight G",
             "default": 0
           },
           "max_weight_g": {
@@ -576,6 +832,17 @@
             "type": "string",
             "title": "Container Kind"
           },
+          "content_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Kind"
+          },
           "tara_model": {
             "anyOf": [
               {
@@ -608,6 +875,11 @@
               }
             ],
             "title": "Seal Number"
+          },
+          "tara_weight_g": {
+            "type": "integer",
+            "title": "Tara Weight G",
+            "default": 0
           },
           "weight_g": {
             "type": "integer",
@@ -831,6 +1103,11 @@
               }
             ],
             "title": "Origin Flag"
+          },
+          "oversize": {
+            "type": "boolean",
+            "title": "Oversize",
+            "default": false
           },
           "status": {
             "type": "string",

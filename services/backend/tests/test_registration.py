@@ -29,5 +29,7 @@ def test_sc001_found_shipment_returns_registration_fields():
     assert response.status_code == 200
     assert response.json() == {
         **{field: getattr(shipment, field) for field in Shipment.__table__.columns.keys()},
+        # BR-004: флаг негабарита — вычисляется на бэкенде (19 г << 500 кг)
+        "oversize": False,
         "status": "найдено",
     }

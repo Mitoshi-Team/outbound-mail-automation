@@ -1,0 +1,250 @@
+"""Реквизиты ёмкости и негабарит (change #10).
+
+Спека: openspec/specs/containers/spec.md — Requirements «Реквизиты ёмкости»
+(сценарии «Закрытие с полными реквизитами», «Неполные реквизиты», «Сохранение
+реквизитов»), «Виртуальные ёмкости для негабарита» (SC-010, BR-004); брутто —
+BR-015. DoD issue #10: реквизиты видны после перезагрузки, негабарит уходит
+в группу РПО с ф.16, закрытая ёмкость не принимает отправления.
+"""
+
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from app.models import Shipment
+from app.reference import PHYSICAL_MAX_WEIGHT_G
+from app.rendering import WATERMARK_TEXT
+
+FULL_DETAILS = {
+    "content_kind": "С рег. отправлениями",
+    "tara_model": "П-II-01",
+    "tara_number": "00417731",
+    "seal_number": "543210",
+    "tara_weight_g": 500,
+}
+
+
+def create_container(client: TestClient, **extra) -> int:
+    res = client.post(
+        "/api/containers",
+        json={"category": "заказная", "container_kind": "ящик", **extra},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()["id"]
+
+
+def seed_shipment(session_factory, barcode: str, weight_g: int) -> None:
+    async def _seed() -> None:
+        async with session_factory() as session:
+            session.add(Shipment(barcode=barcode, mail_kind="Посылка", weight_g=weight_g))
+            await session.commit()
+
+    asyncio.run(_seed())
+
+
+def test_details_saved_and_visible_after_reload(client: TestClient) -> None:
+    """Scenario: Сохранение реквизитов — DoD: видны на ёмкости после перезагрузки."""
+    container_id = create_container(client)
+
+    res = client.put(f"/api/containers/{container_id}/details", json=FULL_DETAILS)
+    assert res.status_code == 200, res.text
+
+    # Новый запрос = «перезагрузка»: реквизиты приходят из БД, а не из формы
+    body = client.get(f"/api/containers/{container_id}").json()
+    for field, value in FULL_DETAILS.items():
+        assert body[field] == value, field
+
+
+def test_details_partial_update_keeps_other_fields(client: TestClient) -> None:
+    """Частичное обновление: None/не переданные поля не затираются (дозаполнение)."""
+    container_id = create_container(client, tara_model="П-II-01")
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"content_kind": "С ТМЦ"}
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["content_kind"] == "С ТМЦ"
+    assert body["tara_model"] == "П-II-01"
+
+
+def test_details_recalculate_gross_weight(client: TestClient) -> None:
+    """BR-015: брутто = тара + вложения — смена тары пересчитывает вес корректно."""
+    container_id = create_container(client, tara_weight_g=500)
+    client.post(
+        f"/api/containers/{container_id}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": 4_000},
+    )
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"tara_weight_g": 800}
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["tara_weight_g"] == 800
+    assert body["weight_g"] == 4_800  # 800 тара + 4000 вложения, а не 4500 + ошибка
+
+
+def test_details_of_closed_container_rejected(client: TestClient) -> None:
+    """Сценарий «Реквизиты закрытой ёмкости не изменяются»: 409 после /close."""
+    container_id = create_container(client, **FULL_DETAILS)
+    assert client.post(f"/api/containers/{container_id}/close").status_code == 200
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"tara_model": "другая"}
+    )
+    assert res.status_code == 409
+    assert "закрыта" in res.json()["detail"].lower()
+
+
+def test_close_blocked_with_missing_fields_listed(client: TestClient) -> None:
+    """Сценарий: Неполные реквизиты — 409 с перечнем недостающих полей."""
+    container_id = create_container(client)  # без content_kind и модели тары
+
+    res = client.post(f"/api/containers/{container_id}/close")
+    assert res.status_code == 409
+    detail = res.json()["detail"]
+    assert "Неполные реквизиты" in detail
+    assert "вид вложения" in detail and "модель тары" in detail
+
+    # Ёмкость осталась открытой — запрет, а не молчаливое закрытие (RT-008)
+    assert client.get(f"/api/containers/{container_id}").json()["status"] == "open"
+
+
+def test_close_with_full_requisites_passes(client: TestClient) -> None:
+    """Сценарий: Закрытие ёмкости с полными реквизитами — передача в документы."""
+    container_id = create_container(client, **FULL_DETAILS)
+
+    res = client.post(f"/api/containers/{container_id}/close")
+    assert res.status_code == 200, res.text
+    assert client.get(f"/api/containers/{container_id}").json()["status"] == "closed"
+
+
+def test_close_repeated_returns_same_reason(client: TestClient) -> None:
+    """RS-012: повторное закрытие — идемпотентный 409, второго эффекта нет."""
+    container_id = create_container(client, **FULL_DETAILS)
+    assert client.post(f"/api/containers/{container_id}/close").status_code == 200
+
+    res = client.post(f"/api/containers/{container_id}/close")
+    assert res.status_code == 409
+    assert client.get(f"/api/containers/{container_id}").json()["status"] == "closed"
+
+
+def test_content_kind_outside_reference_rejected(client: TestClient) -> None:
+    """RSec-003: вид вложения — только значения справочника, мусор отклоняется."""
+    container_id = create_container(client)
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"content_kind": "всякая всячина"}
+    )
+    assert res.status_code == 422
+    assert "всякая всячина" in res.json()["detail"]
+
+
+def test_negative_tara_weight_rejected(client: TestClient) -> None:
+    """RSec-003: отрицательная масса тары невозможна физически — отклонение на границе."""
+    res = client.post(
+        "/api/containers",
+        json={"category": "заказная", "container_kind": "ящик", "tara_weight_g": -1},
+    )
+    assert res.status_code == 422
+
+
+def test_oversize_shipment_flag(client: TestClient, session_factory) -> None:
+    """Сценарий: Флаг негабарита на отправлении (BR-004) — тяжелее физического максимума."""
+    seed_shipment(session_factory, "IN261116000001", PHYSICAL_MAX_WEIGHT_G + 1)
+    seed_shipment(session_factory, "IN261116000002", PHYSICAL_MAX_WEIGHT_G)
+
+    heavy = client.get("/api/shipments/IN261116000001").json()
+    assert heavy["oversize"] is True
+    # Граничный случай (RT-008): ровно на максимуме физической тары — ещё не негабарит
+    border = client.get("/api/shipments/IN261116000002").json()
+    assert border["oversize"] is False
+
+
+def test_rpo_group_created_without_limit_and_reused(client: TestClient) -> None:
+    """Сценарий: Группа РПО без лимита (BR-003/BR-004); RS-012 — открытая группа одна."""
+    first = client.post("/api/containers/rpo-group")
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["container_kind"] == "группа РПО"
+    assert body["max_weight_g"] is None
+    assert body["tara_model"] == "Без тары"  # руководство СИП п. 3.1.2.3
+    assert body["content_kind"] == "С рег. отправлениями"
+
+    second = client.post("/api/containers/rpo-group")
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == body["id"]  # переиспользована, дубля нет
+
+    # После закрытия группы новая операция создаёт следующую группу
+    assert client.post(f"/api/containers/{body['id']}/close").status_code == 200
+    third = client.post("/api/containers/rpo-group")
+    assert third.json()["id"] != body["id"]
+
+
+def test_oversize_fits_rpo_group_but_not_box(client: TestClient, session_factory) -> None:
+    """Сценарий: Негабаритное отправление — в группу РПО принимается без лимита (BR-004)."""
+    seed_shipment(session_factory, "IN261116000001", PHYSICAL_MAX_WEIGHT_G + 7_000)
+    group = client.post("/api/containers/rpo-group").json()
+
+    res = client.post(
+        f"/api/containers/{group['id']}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": PHYSICAL_MAX_WEIGHT_G + 7_000},
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{group['id']}").json()
+    assert body["weight_g"] == PHYSICAL_MAX_WEIGHT_G + 7_000
+    assert [i["barcode"] for i in body["items"]] == ["IN261116000001"]
+
+
+def test_f16_lists_group_items_with_watermark_on_reprint(
+    client: TestClient, session_factory
+) -> None:
+    """Сценарий: Негабаритное отправление — ф.16 формируется на группу (BR-004).
+
+    Первичная печать POST — без водяного знака, повторная GET — с ним (BR-016).
+    """
+    seed_shipment(session_factory, "IN261116000001", PHYSICAL_MAX_WEIGHT_G + 1_000)
+    group = client.post("/api/containers/rpo-group").json()
+    client.post(
+        f"/api/containers/{group['id']}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": PHYSICAL_MAX_WEIGHT_G + 1_000},
+    )
+
+    first = client.post(f"/api/documents/containers/{group['id']}/f16")
+    assert first.status_code == 200, first.text
+    html = first.text
+    assert "Накладная ф.16" in html
+    assert "IN261116000001" in html  # ф.16 содержит ШИ открытых РПО
+    assert "Посылка" in html  # вид отправления
+    assert WATERMARK_TEXT not in html
+
+    reprint = client.get(f"/api/documents/containers/{group['id']}/f16")
+    assert reprint.status_code == 200, reprint.text
+    assert WATERMARK_TEXT in reprint.text  # BR-016
+
+
+def test_regular_shipment_rejected_for_rpo_group(client: TestClient) -> None:
+    """BR-004/SC-010: в группу РПО группируются только негабаритные отправления."""
+    group = client.post("/api/containers/rpo-group").json()
+    res = client.post(
+        f"/api/containers/{group['id']}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": 1_000},
+    )
+    assert res.status_code == 409
+    assert "негабарит" in res.json()["detail"]
+
+
+def test_f16_rejected_for_regular_container(client: TestClient) -> None:
+    """Граничный случай (RT-008): ф.16 — только на группу РПО, для ёмкости — ярлык."""
+    container_id = create_container(client, **FULL_DETAILS)
+    res = client.get(f"/api/documents/containers/{container_id}/f16")
+    assert res.status_code == 409
+    assert "РПО" in res.json()["detail"]
+
+
+def test_label_rejected_for_rpo_group(client: TestClient) -> None:
+    """Граничный случай (RT-008): у группы РПО нет ярлыка — печатается ф.16 (BR-004)."""
+    group = client.post("/api/containers/rpo-group").json()
+    res = client.post(f"/api/documents/containers/{group['id']}/label")
+    assert res.status_code == 409
+    assert "ф.16" in res.json()["detail"]
