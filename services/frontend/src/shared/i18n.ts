@@ -3,6 +3,26 @@
 // языка словарь выносится в ru.ts/en.ts, вызовы t(key) не меняются.
 
 const ru = {
+  "registration.notFound": "не найдено",
+  "registration.retryScan": "Проверьте номер на этикетке и повторите скан.",
+  "registration.manual.open": "Ввести данные вручную",
+  "registration.manual.close": "Закрыть и сбросить черновик",
+  "registration.manual.title": "Ручной ввод данных отправления",
+  "registration.manual.temporary": "Черновик сбрасывается при закрытии формы, изменении ШИ, новом поиске или обновлении страницы. Он не попадёт в ёмкость.",
+  "registration.manual.scanHint": "Перед повторным сканом вернитесь в строку поиска ШИ клавишей {key}.",
+  "registration.manual.barcode": "ШИ отправления",
+  "registration.manual.mailKind": "Вид отправления",
+  "registration.manual.weightG": "Вес, г",
+  "registration.manual.category": "Категория",
+  "registration.manual.deliveryMethod": "Способ пересылки",
+  "registration.manual.origin": "Признак происхождения",
+  "registration.manual.shortName": "Сокращённое наименование",
+  "registration.manual.required": "Заполните поле.",
+  "registration.manual.invalidWeight": "Введите целый вес больше нуля в граммах.",
+  "registration.manual.save": "Сохранить черновик",
+  "registration.manual.saved": "Черновик сохранён на этом экране. Отправление не зарегистрировано.",
+  "registration.manual.edit": "Редактировать черновик",
+
   // Панель ёмкостей (способность 2)
   "containers.panelTitle": "Ёмкости исходящей почты",
   "containers.empty": "Ёмкостей пока нет — создайте первую.",

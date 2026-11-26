@@ -1,4 +1,4 @@
-import { useRef, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 
 import { Button } from "./Button";
 import { Input } from "./Input";
@@ -12,11 +12,25 @@ type Props = {
   disabled?: boolean;
   invalid?: boolean;
   onClear?: () => void;
+  focusShortcut?: string;
 };
 
 /** Глобальный вход оператора: сканер передаёт ШИ как текст, ручной ввод — равнозначен. */
-export function SearchBar({ value, onChange, onSubmit, placeholder, isLoading = false, disabled = false, invalid = false, onClear }: Props) {
+export function SearchBar({ value, onChange, onSubmit, placeholder, isLoading = false, disabled = false, invalid = false, onClear, focusShortcut }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!focusShortcut || disabled) return;
+    function focusSearch(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.key !== focusShortcut
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, [disabled, focusShortcut]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -39,6 +53,7 @@ export function SearchBar({ value, onChange, onSubmit, placeholder, isLoading = 
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
+        aria-keyshortcuts={focusShortcut}
         aria-invalid={invalid}
         aria-describedby={invalid ? "scan-error" : undefined}
         readOnly={disabled}
