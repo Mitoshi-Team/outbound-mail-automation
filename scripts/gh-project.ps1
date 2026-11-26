@@ -157,6 +157,19 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
     }
 }
 
+function Get-ReviewerField([hashtable]$p) {
+    # Поле 'Ревьюер' создаётся автоматически при первом использовании (rule RB-004)
+    if ($p.ReviewerField) { return $p.ReviewerField }
+    $q = @{
+        query     = 'mutation($p:ID!,$n:String!){ createProjectV2Field(input:{projectId:$p,name:$n,dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id name } } } }'
+        variables = @{ p = $p.Project.id; n = 'Ревьюер' }
+    } | ConvertTo-Json -Compress
+    $created = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
+    if (-not $created.id) { Fail "поле 'Ревьюер' не создалось — создай текстовое поле вручную (rule RB-004)" }
+    Write-Host "Поле 'Ревьюер' создано на доске (rule RB-004)."
+    $created
+}
+
 switch ($PSCmdlet.ParameterSetName) {
 
     'Init' {
@@ -241,6 +254,7 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
         $cfg = Get-Config
         $p = Get-Project $cfg
         $revField = Get-ReviewerField $p
+        if (-not $revField) { Fail "поле 'Ревьюер' не найдено на проекте" }
 
         $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $Issue }
         if (-not $item) { Fail "issue #$Issue не найдена на доске" }
