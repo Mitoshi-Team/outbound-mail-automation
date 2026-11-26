@@ -1,22 +1,28 @@
 import { useState } from "react";
+import { t } from "../../shared/i18n";
 import { useAppStore } from "../../store/useAppStore";
-import { SearchBar, ShipmentCard, WarningBanner } from "../../ui";
+import { Button, SearchBar, ShipmentCard, StatusChip, WarningBanner } from "../../ui";
 import { DemoLabel } from "./DemoLabel";
 import { lookupShipment } from "./lookupShipment";
+import { ManualShipmentForm } from "./ManualShipmentForm";
 import "./registration.css";
 
 export function Registration() {
   const [barcode, setBarcode] = useState("");
+  const [manualOpen, setManualOpen] = useState(false);
   const { shipment, shipmentError, shipmentErrorKind, shipmentLoading, setShipment } = useAppStore();
+  const notFound = shipmentErrorKind === "not_found";
 
   function edit(value: string) {
     setBarcode(value);
+    setManualOpen(false);
     setShipment(null);
   }
 
   function scan(code: string) {
     if (useAppStore.getState().shipmentLoading) return;
     setBarcode(code);
+    setManualOpen(false);
     void lookupShipment(code);
   }
 
@@ -37,9 +43,24 @@ export function Registration() {
       {shipmentError && <div id="scan-error">
         <WarningBanner tone={shipmentErrorKind === "validation" ? "warning" : "error"}>
           {shipmentErrorKind === "error" ? "Сервис поиска недоступен. Повторите проверку." : shipmentError}
-          {shipmentErrorKind === "not_found" && <div>Проверьте номер на этикетке и повторите скан.</div>}
+          {notFound && <>
+            <StatusChip status={t("registration.notFound")} />
+            <div>{t("registration.retryScan")}</div>
+          </>}
         </WarningBanner>
+        {notFound && (
+          <Button
+            className="manual-shipment-toggle"
+            type="button"
+            variant="secondary"
+            aria-expanded={manualOpen}
+            onClick={() => setManualOpen((open) => !open)}
+          >
+            {t(manualOpen ? "registration.manual.close" : "registration.manual.open")}
+          </Button>
+        )}
       </div>}
+      {notFound && manualOpen && <ManualShipmentForm barcode={barcode.trim()} />}
       {shipment && <ShipmentCard shipment={shipment} />}
     </section>
   );

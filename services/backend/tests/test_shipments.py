@@ -41,7 +41,7 @@ def test_get_shipment_found_returns_data_and_status(client: TestClient, session_
 
 
 def test_get_shipment_not_found_returns_404(client: TestClient) -> None:
-    """Scenario: Отправление не найдено — понятная 404, отправление не теряется в ёмкости."""
-    res = client.get("/api/shipments/NO_SUCH_BARCODE")
+    """SC-003: корректный по маске, но неизвестный ШИ возвращает понятную 404."""
+    res = client.get("/api/shipments/IN999999999999")
     assert res.status_code == 404
     assert "не найдено" in res.json()["detail"]
