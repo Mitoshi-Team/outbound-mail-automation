@@ -41,6 +41,5 @@ gh auth status                      # если выбрал вариант А
 
 ## Шаг 4. Запуск агента
 
-Запусти агента (opencode) в корне репозитория `C:\projects\TinyTeam` — он сам подхватит правила (`AGENTS.md`, `rules/`, `llm-wiki/`).
-
+Запусти агента (opencode) в корне репозитория.
 Дальше работай по инструкции: `docs/e-shaped-workflow.md`.
