@@ -26,6 +26,8 @@ export async function loadContainers(): Promise<void> {
 export interface NewContainer {
   category: string;
   container_kind: string;
+  /** Направление — выбор оператора из плана (BR-002); пустая строка = не указано */
+  direction?: string;
   tara_model?: string;
   /** Лимит массы как введён оператором; пустая строка = справочный лимит
    * по виду тары подставит бэкенд (BR-003, см. kindLimits.ts) */
@@ -55,6 +57,7 @@ export async function createContainer(input: NewContainer): Promise<boolean> {
       category: input.category,
       container_kind: input.container_kind,
       weight_g: 0,
+      ...(input.direction ? { direction: input.direction } : {}),
       ...(input.tara_model ? { tara_model: input.tara_model } : {}),
       ...(limit.value != null ? { max_weight_g: limit.value } : {}),
     },

@@ -1,4 +1,5 @@
 import { ContainersPanel } from "../containers/ContainersPanel";
+import { DocumentsPanel } from "../documents/DocumentsPanel";
 import { Registration } from "../features/registration/Registration";
 import { PageHeader } from "../ui";
 
@@ -20,6 +21,8 @@ export function AppShell() {
         <Registration />
         <ContainersPanel />
       </div>
+
+      <DocumentsPanel />
 
       <footer style={{ marginTop: 16, color: "var(--color-muted)" }}>
         Статусы: найдено → проверено → вложено в ёмкость → ёмкость закрыта → документы

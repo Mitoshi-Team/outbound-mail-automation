@@ -1,0 +1,179 @@
+import { useRef, useState } from "react";
+
+import { loadContainers } from "../containers/containerActions";
+import { CONTAINER_STATUS } from "../shared/constants";
+import { t } from "../shared/i18n";
+import type { Container } from "../shared/types";
+import { useAppStore } from "../store/useAppStore";
+import { Button, Modal, WarningBanner } from "../ui";
+import {
+  loadOutgoingInvoice,
+  printContainerLabel,
+  reprintContainerLabel,
+} from "./documentActions";
+
+type Preview = { title: string; html: string };
+
+/** Цель печати: что повторять при сбое (SC-008 — документ не теряется). */
+export type PrintTarget =
+  | { kind: "label"; containerId: number; reprint: boolean }
+  | { kind: "invoice" };
+
+export type PrintError = { message: string; target: PrintTarget };
+
+type DocumentsViewProps = {
+  closed: Container[];
+  preview: Preview | null;
+  printError: PrintError | null;
+  onPrintLabel: (containerId: number, reprint: boolean) => void;
+  onPrintInvoice: () => void;
+  onRetry: () => void;
+  onClosePreview: () => void;
+};
+
+/**
+ * Разметка панели документов (способность 3, change 11-labels-invoice):
+ * печать ярлыков закрытых ёмкостей и накладной ф.23а, PDF-превью в Modal,
+ * ошибка печати → предупреждение с кнопкой «Повторить печать» (SC-008).
+ * Выделена от store-обёртки — рендерится из пропсов (тестируемость).
+ */
+export function DocumentsView({
+  closed,
+  preview,
+  printError,
+  onPrintLabel,
+  onPrintInvoice,
+  onRetry,
+  onClosePreview,
+}: DocumentsViewProps) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+
+  const printPreview = () => {
+    // PDF-превью (BR-011): печать iframe средствами браузера («Сохранить как PDF»)
+    frameRef.current?.contentWindow?.print();
+  };
+
+  return (
+    <section aria-labelledby="documents-title">
+      <h2 id="documents-title">{t("documents.panelTitle")}</h2>
+
+      {printError && (
+        <WarningBanner tone="error">
+          <div>
+            {printError.target.kind === "invoice"
+              ? t("documents.invoiceLoadErrorPrefix")
+              : t("documents.printErrorPrefix")}
+            : {printError.message}
+          </div>
+          <div>
+            <Button type="button" onClick={onRetry}>
+              {t("documents.retryPrint")}
+            </Button>
+          </div>
+        </WarningBanner>
+      )}
+
+      <p>
+        <Button type="button" onClick={onPrintInvoice}>
+          {t("documents.printInvoice")}
+        </Button>
+      </p>
+
+      {closed.length === 0 ? (
+        <p>{t("documents.empty")}</p>
+      ) : (
+        closed.map((c) => (
+          <p key={c.id}>
+            <span>
+              №{c.id} · {c.container_kind} · {c.direction ?? t("documents.noDirection")}
+            </span>{" "}
+            <Button type="button" onClick={() => onPrintLabel(c.id, c.label_printed)}>
+              {c.label_printed ? t("documents.reprintLabel") : t("documents.printLabel")}
+            </Button>
+          </p>
+        ))
+      )}
+
+      <Modal
+        open={preview !== null}
+        title={preview?.title ?? ""}
+        onClose={onClosePreview}
+      >
+        <iframe
+          ref={frameRef}
+          title={preview?.title ?? ""}
+          srcDoc={preview?.html ?? ""}
+          width="100%"
+          height="420"
+        />
+        <p>
+          <Button type="button" onClick={printPreview}>
+            {t("documents.print")}
+          </Button>{" "}
+          <Button type="button" variant="secondary" onClick={onClosePreview}>
+            {t("documents.closePreview")}
+          </Button>
+        </p>
+      </Modal>
+    </section>
+  );
+}
+
+/**
+ * Store-обёртка панели: ёмкости — из store (данные способности 2), состояние
+ * печати — локальное; действия документа — из documentActions (контракт API).
+ */
+export function DocumentsPanel() {
+  const containers = useAppStore((s) => s.containers);
+  const closed = containers.filter((c) => c.status === CONTAINER_STATUS.CLOSED);
+
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [printError, setPrintError] = useState<PrintError | null>(null);
+
+  const printLabel = async (containerId: number, reprint: boolean) => {
+    const result = reprint
+      ? await reprintContainerLabel(containerId)
+      : await printContainerLabel(containerId);
+    if (result.ok) {
+      setPrintError(null);
+      setPreview({ title: t("documents.labelPreviewTitle"), html: result.html });
+      if (!reprint) {
+        // Флаг «ярлык напечатан» — в контейнерах: кнопка сменится на «Повторная печать».
+        // loadContainers — действие-синхронизатор store ёмкостей (контракт через store)
+        await loadContainers();
+      }
+      return;
+    }
+    setPrintError({ message: result.error, target: { kind: "label", containerId, reprint } });
+  };
+
+  const printInvoice = async () => {
+    const result = await loadOutgoingInvoice();
+    if (result.ok) {
+      setPrintError(null);
+      setPreview({ title: t("documents.invoicePreviewTitle"), html: result.html });
+      return;
+    }
+    setPrintError({ message: result.error, target: { kind: "invoice" } });
+  };
+
+  const retryPrint = () => {
+    // SC-008: повторяет ровно последнюю неудачную попытку
+    if (!printError) return;
+    const target = printError.target;
+    if (target.kind === "invoice") void printInvoice();
+    else void printLabel(target.containerId, target.reprint);
+  };
+
+  return (
+    <DocumentsView
+      closed={closed}
+      preview={preview}
+      printError={printError}
+      onPrintLabel={(id, reprint) => void printLabel(id, reprint)}
+      onPrintInvoice={() => void printInvoice()}
+      onRetry={retryPrint}
+      onClosePreview={() => setPreview(null)}
+    />
+  );
+}

@@ -17,6 +17,15 @@ import { suggestAlternativeContainer } from "./suggestAlternative";
 const CATEGORY_OPTIONS = ["заказная", "страховая", "EMS", "сборная", "простая"];
 const KIND_OPTIONS = ["мешок", "мешок М", "ящик", "коробка", "газетная пачка", "контейнер", "паллета"];
 
+// Демо-план направлений — синтетика (BR-014): направление выбирает оператор (BR-002),
+// ручной ввод запрещён (BR-018); реальный план направлений — change #12
+const DIRECTION_OPTIONS = [
+  "Москва 101000",
+  "Санкт-Петербург 190000",
+  "Казань 420000",
+  "Новосибирск 630000",
+];
+
 /**
  * Правая колонка рабочего места (способность 2, change 9-containers-screen):
  * список ёмкостей с наполнением и составом, создание ёмкости, вложение
@@ -29,6 +38,7 @@ export function ContainersPanel() {
 
   const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
   const [kind, setKind] = useState(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
+  const [direction, setDirection] = useState(DIRECTION_OPTIONS[0]);
   const [taraModel, setTaraModel] = useState("");
   // Лимит предзаполнен справочным значением вида тары (BR-003): оператор видит
   // его до создания и может изменить; пустое поле → лимит подставит бэкенд.
@@ -60,6 +70,7 @@ export function ContainersPanel() {
     const ok = await createContainer({
       category,
       container_kind: kind,
+      direction,
       ...(taraModel.trim() ? { tara_model: taraModel.trim() } : {}),
       max_weight_raw: maxWeight,
     });
@@ -144,6 +155,17 @@ export function ContainersPanel() {
                   {o}
                 </option>
               ))}
+            </select>
+          </label>
+          <label>
+            {t("containers.create.direction")}
+            <select value={direction} onChange={(e) => setDirection(e.target.value)}>
+              {DIRECTION_OPTIONS.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+              <option value="">{t("containers.direction.unset")}</option>
             </select>
           </label>
           <label>
