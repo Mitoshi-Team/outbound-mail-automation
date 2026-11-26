@@ -209,6 +209,9 @@ def test_invoice_shows_only_quantities(client: TestClient, session_factory) -> N
     res = client.get("/api/documents/outgoing-invoice")
     assert res.status_code == 200, res.text
     html = res.text
+    # Титул — как в руководстве СИП, без посторонних кодов форм (замечание ревью PR #15)
+    assert "Накладная ф.23а" in html
+    assert "0-3а-п" not in html
     # Количества по видам ёмкостей и отправлений
     assert "<td>ящик</td><td>2</td>" in html
     assert "<td>мешок</td><td>1</td>" in html

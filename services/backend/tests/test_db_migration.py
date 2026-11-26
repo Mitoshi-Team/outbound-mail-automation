@@ -13,7 +13,11 @@ from app.db import ensure_schema_columns
 
 
 def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
-    """Старая БД (таблица без колонок change #11) → колонки добавлены, данные целы."""
+    """Старая БД (таблица без колонок change #11) → колонки добавлены, ШИ бэкфиллит, данные целы.
+
+    Бэкфилл ШИ — замечание ревью PR #15: колонка barcode добавлена, у старых
+    строк она была NULL → их ярлык печатался бы с «—» вместо ШИ.
+    """
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'old.db'}")
 
     async def _setup() -> None:
@@ -45,7 +49,8 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
             ).first()
             assert row is not None
             barcode, direction, label_printed = row
-            assert barcode is None and direction is None
+            # ШИ бэкфиллит детерминированно по PK: «82» + id=1 с ведущими нулями
+            assert barcode == "8200000000000001" and direction is None
             assert bool(label_printed) is False
             count = (
                 await session.execute(text("SELECT COUNT(*) FROM containers"))

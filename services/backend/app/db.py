@@ -18,7 +18,9 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
 
 
 async def ensure_schema_columns(target_engine: AsyncEngine) -> None:
-    """Идемпотентная добавка новых колонок к существующим таблицам."""
+    """Идемпотентная добавка новых колонок к существующим таблицам + бэкфилл ШИ ёмкостей."""
+    from app.routers.containers import generate_container_barcode
+
     async with target_engine.begin() as conn:
 
         def _existing(sync_conn) -> dict[str, set[str]]:
@@ -33,6 +35,22 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> None:
         for table, column, ddl in _COLUMNS_TO_ADD:
             if column not in existing.get(table, set()):
                 await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+
+        # Бэкфилл ШИ существующих ёмкостей: у строк до миграции barcode IS NULL —
+        # их ярлык печатался бы с «—» вместо ШИ (замечание ревью PR #15). ШИ
+        # детерминирован по PK, поэтому бэкфилл идемпотентен (RS-012): повторный
+        # прогон не меняет уже заполненные значения (WHERE barcode IS NULL).
+        # Ленивый импорт: routers импортируют этот модуль (get_session) —
+        # импорт на уровне модуля дал бы цикл db -> routers -> db.
+        if "containers" in existing:
+            ids = (
+                await conn.execute(text("SELECT id FROM containers WHERE barcode IS NULL"))
+            ).scalars().all()
+            for container_id in ids:
+                await conn.execute(
+                    text("UPDATE containers SET barcode = :bc WHERE id = :id"),
+                    {"bc": generate_container_barcode(container_id), "id": container_id},
+                )
 
 
 async def get_session() -> AsyncSession:

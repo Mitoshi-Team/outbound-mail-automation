@@ -14,7 +14,9 @@ from html import escape
 WATERMARK_TEXT = "не для печати"
 SYNTHETIC_NOTICE = "Данные вымышленные (демо прототипа, BR-014)"
 LABEL_TITLE = "Ярлык ёмкости"
-INVOICE_TITLE = "Накладная ф. 0-3а-п (ф.23а)"
+# Титул — как в руководстве СИП («накладная ф.23-а», reference/): коды форм не
+# выдумываем — форма видна заказчику (замечание ревью PR #15: «0-3а-п» нет в материалах кейса)
+INVOICE_TITLE = "Накладная ф.23а"
 INVOICE_NO_DIRECTIONS_TITLE = "Ведомость количеств"
 DIRECTION_ABSENT = "не указано"
 
