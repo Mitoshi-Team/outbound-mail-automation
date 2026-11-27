@@ -27,6 +27,9 @@ DIRECTION_ABSENT = "не указано"
 _PRINT_CSS = """
   @page { margin: 12mm; }
   body { font-family: Arial, sans-serif; color: #000; margin: 0; }
+  /* На экране (PDF-превью в iframe) @page не действует — контент упирался в края;
+     в печать отступы не идут, там поля задаёт @page */
+  @media screen { body { padding: 16px 16px 24px; box-sizing: border-box; } }
   .doc { max-width: 700px; margin: 0 auto; }
   .doc h1 { font-size: 18px; text-align: center; margin: 0 0 4px; }
   .doc .subtitle { text-align: center; color: #444; font-size: 12px; margin: 0 0 12px; }
