@@ -4,15 +4,57 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Shipment
+from app.models import Container, Shipment
+from app.reference import KIND_MAX_WEIGHT_G
+from app.routers.containers import generate_container_barcode
 
 logger = logging.getLogger(__name__)
+
+# Демо-ёмкости свежей БД (issue #12, DoD): открытые, без вложений — оператор
+# сразу видит цели для вложения. Все реквизиты заполнены (нет пустых «модель
+# и прочее»): вид вложения — из справочника СИП, модель/номер тары, пломба и
+# масса тары — синтетика (BR-014). Направления — из демо-плана (BR-014, решение
+# 2026-11-26); лимиты — справочные по виду тары (BR-003). Группа РПО в сид
+# не входит: она создаётся действием «В группу РПО» (RS-012, инвариант БД).
+DEMO_CONTAINERS: tuple[dict[str, str | int], ...] = (
+    {
+        "category": "заказная",
+        "container_kind": "ящик",
+        "direction": "Москва 101000",
+        "content_kind": "С рег. отправлениями",
+        "tara_model": "П-II-01",
+        "tara_number": "00417731",
+        "seal_number": "543210",
+        "tara_weight_g": 900,
+    },
+    {
+        "category": "страховая",
+        "container_kind": "мешок М",
+        "direction": "Санкт-Петербург 190000",
+        "content_kind": "Простая ёмкость",
+        "tara_model": "ММ-СИП-02",
+        "tara_number": "00417732",
+        "seal_number": "543211",
+        "tara_weight_g": 300,
+    },
+    {
+        "category": "сборная",
+        "container_kind": "паллета",
+        "direction": "Казань 420000",
+        "content_kind": "С ТМЦ",
+        "tara_model": "ПАЛ-1200",
+        "tara_number": "00417733",
+        "seal_number": "543212",
+        "tara_weight_g": 25_000,
+    },
+)
 
 
 async def load_test_db_if_empty(session: AsyncSession, csv_path: str) -> int:
     """Загружает тестовую БД заказчика в PostgreSQL, если таблица пуста.
 
-    Данные вымышленные (BR-014): `reference/test-db-outgoing-shipments.csv`.
+    Данные вымышленные (BR-014): `reference/test-db-outgoing-shipments.csv`;
+    демо-стенд (docker compose) указывает на маленький демо-CSV.
     """
     total = await session.scalar(select(func.count()).select_from(Shipment))
     if total:
@@ -42,6 +84,44 @@ async def load_test_db_if_empty(session: AsyncSession, csv_path: str) -> int:
     await session.commit()
     logger.info("Загружено отправлений из тестовой БД: %d", len(shipments))
     return len(shipments)
+
+
+async def load_demo_containers_if_empty(session: AsyncSession) -> int:
+    """Создать демо-ёмкости в пустой БД (идемпотентно, RS-012).
+
+    Выполняется автоматически при старте вместе с сидом отправлений (issue #12):
+    свежий стенд показывает открытые цели для вложения без ручного создания.
+    Ёмкости — без вложений; ШИ — по тому же правилу, что у созданных оператором.
+    """
+    total = await session.scalar(select(func.count()).select_from(Container))
+    if total:
+        return 0
+
+    containers = [
+        Container(
+            category=str(spec["category"]),
+            container_kind=str(spec["container_kind"]),
+            direction=str(spec["direction"]),
+            content_kind=str(spec["content_kind"]),
+            tara_model=str(spec["tara_model"]),
+            tara_number=str(spec["tara_number"]),
+            seal_number=str(spec["seal_number"]),
+            # Масса тары — реквизит; брутто weight_g = тара + вложения (BR-015),
+            # вложений в сиде нет — брутто 0, ярлык посчитает по таре
+            tara_weight_g=int(spec["tara_weight_g"]),
+            max_weight_g=KIND_MAX_WEIGHT_G[str(spec["container_kind"])],
+            status="open",
+        )
+        for spec in DEMO_CONTAINERS
+    ]
+    session.add_all(containers)
+    await session.commit()
+    # ШИ ёмкости детерминирован по PK — проставляется после commit (как в роутере)
+    for container in containers:
+        container.barcode = generate_container_barcode(container.id)
+    await session.commit()
+    logger.info("Созданы демо-ёмкости: %d", len(containers))
+    return len(containers)
 
 
 async def count_shipments(session: AsyncSession) -> int:

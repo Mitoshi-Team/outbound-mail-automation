@@ -5,7 +5,7 @@ import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants"
 import { t } from "../shared/i18n";
 import type { Container } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
-import { Button, Modal, WarningBanner } from "../ui";
+import { Button, Modal, StatusChip, WarningBanner } from "../ui";
 import {
   loadOutgoingInvoice,
   printContainerLabel,
@@ -13,6 +13,7 @@ import {
   reprintContainerLabel,
   reprintF16,
 } from "./documentActions";
+import "./documents.css";
 
 type Preview = { title: string; html: string };
 
@@ -61,8 +62,13 @@ export function DocumentsView({
   };
 
   return (
-    <section aria-labelledby="documents-title">
-      <h2 id="documents-title">{t("documents.panelTitle")}</h2>
+    <section aria-labelledby="documents-title" className="documents-panel">
+      <div className="panel-heading">
+        <h2 id="documents-title">{t("documents.panelTitle")}</h2>
+        <Button type="button" onClick={onPrintInvoice}>
+          {t("documents.printInvoice")}
+        </Button>
+      </div>
 
       {printError && (
         <WarningBanner tone="error">
@@ -80,44 +86,51 @@ export function DocumentsView({
         </WarningBanner>
       )}
 
-      <p>
-        <Button type="button" onClick={onPrintInvoice}>
-          {t("documents.printInvoice")}
-        </Button>
-      </p>
-
       {rpoGroups.length > 0 && (
         <section aria-label={t("documents.f16GroupTitle")}>
           <h3>{t("documents.f16GroupTitle")}</h3>
-          {rpoGroups.map((g) => (
-            <p key={g.id}>
-              <span>
-                №{g.id} · {g.container_kind} · {t("documents.f16OpenRpo")}
-              </span>{" "}
-              <Button type="button" onClick={() => onPrintF16(g.id, false)}>
-                {t("documents.printF16")}
-              </Button>{" "}
-              <Button type="button" variant="secondary" onClick={() => onPrintF16(g.id, true)}>
-                {t("documents.reprintF16")}
-              </Button>
-            </p>
-          ))}
+          <div className="documents-grid">
+            {rpoGroups.map((g) => (
+              <div className="document-card" key={g.id}>
+                <div className="document-card__title">
+                  №{g.id} · {g.container_kind}
+                </div>
+                <div className="document-card__note">{t("documents.f16OpenRpo")}</div>
+                <div className="document-card__actions">
+                  <Button type="button" onClick={() => onPrintF16(g.id, false)}>
+                    {t("documents.printF16")}
+                  </Button>
+                  <Button type="button" variant="secondary" onClick={() => onPrintF16(g.id, true)}>
+                    {t("documents.reprintF16")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
       {closed.length === 0 ? (
         <p>{t("documents.empty")}</p>
       ) : (
-        closed.map((c) => (
-          <p key={c.id}>
-            <span>
-              №{c.id} · {c.container_kind} · {c.direction ?? t("documents.noDirection")}
-            </span>{" "}
-            <Button type="button" onClick={() => onPrintLabel(c.id, c.label_printed)}>
-              {c.label_printed ? t("documents.reprintLabel") : t("documents.printLabel")}
-            </Button>
-          </p>
-        ))
+        <div className="documents-grid">
+          {closed.map((c) => (
+            <div className="document-card" key={c.id}>
+              <div className="document-card__title">
+                №{c.id} · {c.container_kind}
+              </div>
+              <div className="document-card__note">
+                {c.direction ?? t("documents.noDirection")}
+              </div>
+              <div className="document-card__actions">
+                <StatusChip status={c.label_printed ? t("documents.labelPrinted") : t("documents.labelNotPrinted")} />
+                <Button type="button" onClick={() => onPrintLabel(c.id, c.label_printed)}>
+                  {c.label_printed ? t("documents.reprintLabel") : t("documents.printLabel")}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       <Modal
@@ -125,21 +138,22 @@ export function DocumentsView({
         title={preview?.title ?? ""}
         onClose={onClosePreview}
       >
-        <iframe
-          ref={frameRef}
-          title={preview?.title ?? ""}
-          srcDoc={preview?.html ?? ""}
-          width="100%"
-          height="420"
-        />
-        <p>
+        <div className="ui-doc-preview">
+          <iframe
+            ref={frameRef}
+            title={preview?.title ?? ""}
+            className="ui-doc-preview__frame"
+            srcDoc={preview?.html ?? ""}
+          />
+        </div>
+        <div className="ui-modal__footer">
           <Button type="button" onClick={printPreview}>
             {t("documents.print")}
-          </Button>{" "}
+          </Button>
           <Button type="button" variant="secondary" onClick={onClosePreview}>
             {t("documents.closePreview")}
           </Button>
-        </p>
+        </div>
       </Modal>
     </section>
   );

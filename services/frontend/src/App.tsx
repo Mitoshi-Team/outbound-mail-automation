@@ -2,13 +2,21 @@ import { useEffect } from "react";
 
 import { loadContainers } from "./containers/containerActions";
 import { AppShell } from "./shell/AppShell";
+import { ErrorBoundary } from "./shell/ErrorBoundary";
+import { checkBackendHealth } from "./shell/healthActions";
 
 export default function App() {
   useEffect(() => {
-    // Загрузка ёмкостей при монтировании рабочего места — один раз;
-    // ошибка попадает в store.containerWarning и показывается панелью ёмкостей
-    void loadContainers();
+    // Стык фронт↔бэк (issue #12): сначала проверяем доступность /health,
+    // данные грузим только если бэкенд жив — иначе общий баннер с повтором
+    void (async () => {
+      if (await checkBackendHealth()) await loadContainers();
+    })();
   }, []);
 
-  return <AppShell />;
+  return (
+    <ErrorBoundary>
+      <AppShell />
+    </ErrorBoundary>
+  );
 }

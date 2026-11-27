@@ -367,19 +367,21 @@ async def add_item(
     # только лимит массы (BR-003), статус закрытия и дубликаты (RS-012).
 
     barcode = payload.shipment_barcode.strip()
-    # Контроль дубликатов (спека identification): повторный ШИ не учитывается дважды.
-    # Проверка до вложения даёт понятный текст; гонку одновременных запросов ловит
-    # UniqueConstraint на (container_id, shipment_barcode) — IntegrityError ниже (RS-012).
+    # Контроль дубликатов (спека identification): отправление учитывается один раз —
+    # оно физически в одной ёмкости. Решение инженера (issue #12, закрыло открытый
+    # вопрос из llm-wiki/decisions.md): ШИ уже в ДРУГОЙ ёмкости → вложение отклоняется,
+    # «перемещение» не реализуем. Проверка до вложения даёт понятный текст; гонку
+    # одновременных запросов ловит UniqueConstraint на (container_id, shipment_barcode)
+    # — IntegrityError ниже (RS-012).
     existing = await session.scalar(
-        select(ContainerItem.id).where(
-            ContainerItem.container_id == container_id,
+        select(ContainerItem.container_id).where(
             ContainerItem.shipment_barcode == barcode,
         )
     )
     if existing is not None:
         raise HTTPException(
             status_code=409,
-            detail=f"Отправление {barcode} уже вложено в ёмкость №{container_id} — повторный учёт запрещён",
+            detail=f"Отправление {barcode} уже вложено в ёмкость №{existing} — повторный учёт запрещён",
         )
 
     new_weight = container.weight_g + payload.weight_g
@@ -406,9 +408,50 @@ async def add_item(
         await session.rollback()
         raise HTTPException(
             status_code=409,
-            detail=f"Отправление {barcode} уже вложено в ёмкость №{container_id} — повторный учёт запрещён",
+            detail=f"Отправление {barcode} уже вложено в ёмкость — повторный учёт запрещён",
         ) from None
     return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
+
+
+@router.delete("/{container_id}/items/{shipment_barcode}")
+async def remove_item(
+    container_id: int, shipment_barcode: str, session: AsyncSession = Depends(get_session)
+) -> dict:
+    """Вернуть отправление из ёмкости (спека containers, «Изменение состава»).
+
+    Для закрытой ёмкости состав менять можно (SC-005 шаг 2), но ярлык сбрасывается
+    в «не напечатан» — до вывоза требуется повторная печать (сценарий «Состав
+    изменён, ярлык не перепечатан»). Вес брутто пересчитывается (BR-015).
+    """
+    container = await _get_container_locked(container_id, session)
+    if container is None:
+        raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    barcode = shipment_barcode.strip()
+    item = await session.scalar(
+        select(ContainerItem).where(
+            ContainerItem.container_id == container_id,
+            ContainerItem.shipment_barcode == barcode,
+        )
+    )
+    if item is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Отправление {barcode} не найдено в ёмкости №{container_id}",
+        )
+
+    container.weight_g -= item.weight_g
+    was_printed = container.label_printed
+    await session.delete(item)
+    # Состав изменился после печати — ярлык подлежит повторной печати (спека)
+    container.label_printed = False
+    await session.commit()
+    return {
+        "status": "убрано",
+        "container_id": container_id,
+        "weight_g": container.weight_g,
+        # Флаг сбрасывается и для открытой ёмкости — состав другой, старая печать недействительна
+        "label_reprint_required": was_printed,
+    }
 
 
 @router.post("/{container_id}/close")

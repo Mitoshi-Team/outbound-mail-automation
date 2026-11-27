@@ -73,8 +73,9 @@ export interface paths {
          * @description Виртуальная группа РПО для негабарита (BR-004, SC-010).
          *
          *     RS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.
-         *     Руководство СИП п. 3.1.2.3: вид вложения «С рег. отправлениями»,
-         *     модель тары «Без тары» ставится системой.
+         *     Гонку параллельных запросов ловит partial unique index в БД. Руководство
+         *     СИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»
+         *     ставится системой.
          */
         post: operations["ensure_rpo_group_api_containers_rpo_group_post"];
         delete?: never;
@@ -111,6 +112,10 @@ export interface paths {
         /**
          * Update Container Details
          * @description Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).
+         *
+         *     Смена вида вложения/вида ёмкости/модели тары НЕ удаляет вложения: руководство
+         *     СИП (п. 3.1.2 «Смена вида вложения») требует удалять, но поведение не покрыто
+         *     задачей — вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).
          */
         put: operations["update_container_details_api_containers__container_id__details_put"];
         post?: never;
@@ -135,6 +140,30 @@ export interface paths {
          */
         post: operations["add_item_api_containers__container_id__items_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/containers/{container_id}/items/{shipment_barcode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Item
+         * @description Вернуть отправление из ёмкости (спека containers, «Изменение состава»).
+         *
+         *     Для закрытой ёмкости состав менять можно (SC-005 шаг 2), но ярлык сбрасывается
+         *     в «не напечатан» — до вывоза требуется повторная печать (сценарий «Состав
+         *     изменён, ярлык не перепечатан»). Вес брутто пересчитывается (BR-015).
+         */
+        delete: operations["remove_item_api_containers__container_id__items__shipment_barcode__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -186,7 +215,7 @@ export interface paths {
         };
         /**
          * Reprint Label
-         * @description Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «не для печати» (BR-016).
+         * @description Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «копия · повторная печать» (BR-016).
          */
         get: operations["reprint_label_api_documents_containers__container_id__label_get"];
         put?: never;
@@ -210,7 +239,7 @@ export interface paths {
         };
         /**
          * Reprint F16
-         * @description Повторная печать ф.16 — водяной знак «не для печати» (BR-016).
+         * @description Повторная печать ф.16 — водяной знак «копия · повторная печать» (BR-016).
          */
         get: operations["reprint_f16_api_documents_containers__container_id__f16_get"];
         put?: never;
@@ -237,6 +266,23 @@ export interface paths {
          * @description Накладная ф.23а на всю исходящую почту — только количества (BR-010, SC-001 шаг 8).
          */
         get: operations["outgoing_invoice_api_documents_outgoing_invoice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health */
+        get: operations["health_api_health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -693,6 +739,40 @@ export interface operations {
             };
         };
     };
+    remove_item_api_containers__container_id__items__shipment_barcode__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                container_id: number;
+                shipment_barcode: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     close_container_api_containers__container_id__close_post: {
         parameters: {
             query?: never;
@@ -886,6 +966,28 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                };
+            };
+        };
+    };
+    health_api_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

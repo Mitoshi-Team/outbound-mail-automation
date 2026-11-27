@@ -1,0 +1,76 @@
+/* Маршрут оператора (issue #12): шаги-вкладки — сегментированный переключатель
+   в стиле «пилюли». Токены — из ui/tokens.css, своих магических значений нет (RS-010). */
+
+.shell-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+  margin-bottom: var(--space-5);
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.shell-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.shell-step:hover {
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+.shell-step:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.shell-step--active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.shell-step--active:hover {
+  background: var(--color-primary-dark);
+  color: #fff;
+}
+
+/* Каркас страницы: контент растягивается, футер притянут к низу экрана (issue #12) */
+.shell-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Полноширинный узкий футер с дисклеймером: фон выделен, прижат к низу */
+.shell-footer {
+  margin-top: auto;
+  background: var(--color-bg-deep);
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-3);
+}
+
+.shell-disclaimer {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}

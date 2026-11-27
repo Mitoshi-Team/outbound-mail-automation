@@ -87,7 +87,7 @@ export async function addItemToContainer(
   containerId: number,
   shipment: Shipment,
 ): Promise<boolean> {
-  const { setContainerWarning } = useAppStore.getState();
+  const { setContainerWarning, setAttachSuccess } = useAppStore.getState();
 
   const { error } = await api.POST("/api/containers/{container_id}/items", {
     params: { path: { container_id: containerId } },
@@ -95,9 +95,12 @@ export async function addItemToContainer(
   });
   if (error === undefined) {
     setContainerWarning(null);
+    // Фидбек «что дальше» (issue #12): вложено — подсказка про закрытие и ярлык
+    setAttachSuccess({ barcode: shipment.barcode, containerId });
     await loadContainers();
     return true;
   }
+  setAttachSuccess(null);
   setContainerWarning({
     message: extractDetail(error),
     containerId,
@@ -110,6 +113,34 @@ export async function addItemToContainer(
 export function addShipmentToContainer(containerId: number): Promise<boolean> {
   const shipment = useAppStore.getState().shipment;
   return shipment ? addItemToContainer(containerId, shipment) : Promise.resolve(false);
+}
+
+/**
+ * Вернуть отправление из ёмкости (кнопка «Вернуть», issue #12).
+ * Для закрытой ёмкости бэкенд сбрасывает «ярлык напечатан» — до вывоза
+ * требуется повторная печать (спека containers, «Изменение состава»).
+ */
+export async function removeShipmentFromContainer(
+  containerId: number,
+  barcode: string,
+): Promise<boolean> {
+  const { setContainerWarning, setAttachSuccess } = useAppStore.getState();
+  const { error } = await api.DELETE("/api/containers/{container_id}/items/{shipment_barcode}", {
+    params: { path: { container_id: containerId, shipment_barcode: barcode } },
+  });
+  if (error === undefined) {
+    // Отправление снова не вложено — фидбек вложения больше не актуален
+    setAttachSuccess(null);
+    setContainerWarning(null);
+    await loadContainers();
+    return true;
+  }
+  setContainerWarning({
+    message: extractDetail(error),
+    containerId,
+    itemWeightG: 0,
+  });
+  return false;
 }
 
 /** Закрыть ёмкость (реквизиты при закрытии — change #10) и обновить список. */

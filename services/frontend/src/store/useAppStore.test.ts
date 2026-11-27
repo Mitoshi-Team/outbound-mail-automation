@@ -67,6 +67,41 @@ describe("useAppStore (RB-005, каркас рабочего места)", () =>
     expect(useAppStore.getState().containers).toHaveLength(0);
   });
 
+  it("setActiveModule переключает шаг маршрута без сброса данных (issue #12, SC-001)", () => {
+    useAppStore.getState().setShipment(shipment);
+    useAppStore.getState().setActiveModule("containers");
+
+    expect(useAppStore.getState().activeModule).toBe("containers");
+    // Переключение модулей не теряет состояние store (DoD issue #12)
+    expect(useAppStore.getState().shipment).toEqual(shipment);
+
+    useAppStore.getState().setActiveModule("documents");
+    expect(useAppStore.getState().activeModule).toBe("documents");
+  });
+
+  it("setAttachSuccess хранит фидбек вложения, новый скан его сбрасывает (issue #12)", () => {
+    useAppStore.getState().setAttachSuccess({ barcode: "IN261116000001", containerId: 2 });
+
+    expect(useAppStore.getState().attachSuccess).toEqual({
+      barcode: "IN261116000001",
+      containerId: 2,
+    });
+
+    useAppStore.getState().setShipment(null);
+    expect(useAppStore.getState().attachSuccess).toBeNull();
+  });
+
+  it("setBackendState хранит причину только при недоступности (issue #12)", () => {
+    useAppStore.getState().setBackendState("down", "Сервис недоступен");
+
+    expect(useAppStore.getState().backendState).toBe("down");
+    expect(useAppStore.getState().backendReason).toBe("Сервис недоступен");
+
+    useAppStore.getState().setBackendState("ok");
+    expect(useAppStore.getState().backendState).toBe("ok");
+    expect(useAppStore.getState().backendReason).toBeNull();
+  });
+
   it("setContainerWarning кладёт отказ вложения, reset его очищает (SC-005)", () => {
     const warning = { message: "Переполнение ёмкости (BR-003)", containerId: 1, itemWeightG: 2_000 };
     useAppStore.getState().setContainerWarning(warning);

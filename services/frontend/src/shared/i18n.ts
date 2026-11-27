@@ -3,6 +3,21 @@
 // языка словарь выносится в ru.ts/en.ts, вызовы t(key) не меняются.
 
 const ru = {
+  // UI-kit
+  "ui.modal.close": "Закрыть",
+
+  // Маршрут оператора и стык фронт↔бэк (issue #12)
+  "shell.stepsNav": "Маршрут оператора",
+  "shell.step.registration": "Шаг 1. Регистрация и проверка",
+  "shell.step.containers": "Шаг 2. Ёмкости и вложение",
+  "shell.step.documents": "Шаг 3. Документы и вывоз",
+  "shell.step.recommended": "текущий шаг",
+  "shell.health.down": "Сервис недоступен — проверьте соединение и повторите",
+  "shell.health.db": "Сервис отвечает, но база данных ещё не готова",
+  "shell.health.retry": "Повторить проверку",
+  "shell.errorBoundary": "Ошибка интерфейса — работа остановлена",
+  "shell.errorBoundary.retry": "Продолжить работу",
+
   "registration.notFound": "не найдено",
   "registration.retryScan": "Проверьте номер на этикетке и повторите скан.",
   "registration.manual.open": "Ввести данные вручную",
@@ -27,10 +42,14 @@ const ru = {
   "containers.panelTitle": "Ёмкости исходящей почты",
   "containers.empty": "Ёмкостей пока нет — создайте первую.",
   "containers.addItem": "Вложить отправление",
+  "containers.removeItem": "Вернуть из ёмкости",
   "containers.close": "Закрыть ёмкость",
   "containers.noShipment": "Сначала отсканируйте отправление",
   "containers.closed": "Ёмкость закрыта — состав менять нельзя",
   "containers.alreadyInside": "Отправление уже в этой ёмкости",
+  "containers.attachedElsewhere": "Отправление уже вложено в другую ёмкость",
+  "containers.attach.success": "Отправление вложено в ёмкость",
+  "containers.attach.next": "Дальше: заполните реквизиты и закройте ёмкость — ярлык и накладная печатаются на шаге «Документы и вывоз».",
   "containers.invalidMaxWeight": "Лимит массы — целое число граммов (например, 10000). Проверьте ввод — ёмкость не создана.",
   "containers.itemsTable.barcode": "ШИ отправления",
   "containers.itemsTable.weight": "Вес, г",
@@ -45,6 +64,8 @@ const ru = {
   "containers.loadError": "Не удалось получить ёмкости",
   "containers.create.direction": "Направление (план направлений, BR-018)",
   "containers.direction.unset": "— не указано —",
+  "containers.create.open": "Новая ёмкость",
+  "containers.create.cancel": "Отмена",
 
   // Реквизиты ёмкости (change #10)
   "containers.details.title": "Реквизиты ёмкости",
@@ -73,6 +94,8 @@ const ru = {
   "documents.empty": "Закрытых ёмкостей нет — печать ярлыков доступна после закрытия ёмкости.",
   "documents.printLabel": "Печать ярлыка",
   "documents.reprintLabel": "Повторная печать ярлыка",
+  "documents.labelPrinted": "ярлык напечатан",
+  "documents.labelNotPrinted": "ярлык не напечатан",
   "documents.noDirection": "направление не указано",
   "documents.printInvoice": "Накладная ф.23а (вся исходящая почта)",
   "documents.labelPreviewTitle": "Ярлык ёмкости — PDF-превью",

@@ -3,12 +3,13 @@ import { useState } from "react";
 import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container, Shipment } from "../shared/types";
-import { useAppStore } from "../store/useAppStore";
-import { Button, Card, ContainerCard, Input, WarningBanner } from "../ui";
+import { useAppStore, type AttachSuccess } from "../store/useAppStore";
+import { Button, ContainerCard, Input, Modal, WarningBanner } from "../ui";
 import {
   addShipmentToContainer,
   closeContainer,
   createContainer,
+  removeShipmentFromContainer,
   sendToRpoGroup,
 } from "./containerActions";
 import { ContainerDetailsModal, incompleteRequisitesMessage } from "./ContainerDetailsModal";
@@ -34,10 +35,26 @@ const DIRECTION_OPTIONS = [
 type ActionsViewProps = {
   container: Container;
   shipment: Shipment | null;
+  /** Отправление уже вложено в какую-то ёмкость (запрет двойного учёта, issue #12) */
+  attached: boolean;
   onAdd: () => void;
   onClose: () => void;
   onDetails: () => void;
+  onRemove: () => void;
 };
+
+/** Фидбек успешного вложения: что произошло и что делать дальше (issue #12). */
+export function AttachSuccessView({ info }: { info: AttachSuccess | null }) {
+  if (!info) return null;
+  return (
+    <WarningBanner tone="info">
+      <div>
+        {t("containers.attach.success")} №{info.containerId} ({info.barcode})
+      </div>
+      <div>{t("containers.attach.next")}</div>
+    </WarningBanner>
+  );
+}
 
 /**
  * Действия по ёмкости в зависимости от её состояния (RS-012 в UI, замечание
@@ -48,9 +65,11 @@ type ActionsViewProps = {
 export function ContainerActionsView({
   container,
   shipment,
+  attached,
   onAdd,
   onClose,
   onDetails,
+  onRemove,
 }: ActionsViewProps) {
   if (container.container_kind === CONTAINER_KIND_RPO_GROUP) {
     // Реквизиты «Без тары» ставит система (руководство СИП п. 3.1.2.3), закрытие
@@ -61,13 +80,16 @@ export function ContainerActionsView({
   const alreadyInside =
     shipment != null && container.items.some((i) => i.barcode === shipment.barcode);
   // Вложение блокируется по состоянию (дублирует проверки бэкенда, DoD issue #9):
+  // двойной учёт запрещён и в этой, и в любой другой ёмкости (решение issue #12)
   const disabledReason = !shipment
     ? t("containers.noShipment")
     : container.status !== CONTAINER_STATUS.OPEN
       ? t("containers.closed")
       : alreadyInside
         ? t("containers.alreadyInside")
-        : null;
+        : attached
+          ? t("containers.attachedElsewhere")
+          : null;
   const closed = container.status !== CONTAINER_STATUS.OPEN;
 
   return (
@@ -80,6 +102,13 @@ export function ContainerActionsView({
       >
         {t("containers.addItem")}
       </Button>
+      {alreadyInside && (
+        // Отправление в этой ёмкости — можно вернуть (изменение состава, спека
+        // containers: для закрытой ёмкости бэкенд сбросит «ярлык напечатан»)
+        <Button type="button" variant="secondary" onClick={onRemove}>
+          {t("containers.removeItem")}
+        </Button>
+      )}
       {!closed && (
         <Button type="button" variant="secondary" onClick={onClose}>
           {t("containers.close")}
@@ -101,6 +130,12 @@ export function ContainersPanel() {
   const containers = useAppStore((s) => s.containers);
   const shipment = useAppStore((s) => s.shipment);
   const warning = useAppStore((s) => s.containerWarning);
+  const attachSuccess = useAppStore((s) => s.attachSuccess);
+  // Отправление уже вложено хотя бы в одну ёмкость — двойной учёт запрещён
+  // (решение issue #12: бэкенд отклоняет 409, UI блокирует кнопку)
+  const shipmentAttached =
+    shipment != null &&
+    containers.some((c) => c.items.some((i) => i.barcode === shipment.barcode));
 
   const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
   const [kind, setKind] = useState(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
@@ -114,6 +149,8 @@ export function ContainersPanel() {
   // Реквизиты (change #10): открытая модалка + предупреждение о недостающих полях
   const [detailsFor, setDetailsFor] = useState<number | null>(null);
   const [detailsWarning, setDetailsWarning] = useState<string | null>(null);
+  // Создание ёмкости — в модалке по кнопке «+» (issue #12: на странице только список)
+  const [createOpen, setCreateOpen] = useState(false);
 
   /** Смена вида тары: лимит обновляем на справочный, только если оператор
    * не ввёл своё значение (поле пустое или ещё равно справочному прошлого вида). */
@@ -146,6 +183,7 @@ export function ContainersPanel() {
     if (ok) {
       setTaraModel("");
       setMaxWeight(String(defaultMaxWeightG(kind) ?? ""));
+      setCreateOpen(false);
     }
   };
 
@@ -169,7 +207,19 @@ export function ContainersPanel() {
 
   return (
     <aside>
-      <h2>{t("containers.panelTitle")}</h2>
+      <div className="panel-heading">
+        <h2>{t("containers.panelTitle")}</h2>
+        {/* Создание ёмкости — модалка по «+» (issue #12): на странице только список */}
+        <Button
+          type="button"
+          className="panel-heading__add"
+          aria-label={t("containers.create.open")}
+          title={t("containers.create.open")}
+          onClick={() => setCreateOpen(true)}
+        >
+          +
+        </Button>
+      </div>
 
       {oversizeFree && (
         <WarningBanner tone="warning">
@@ -181,6 +231,8 @@ export function ContainersPanel() {
           </div>
         </WarningBanner>
       )}
+
+      {attachSuccess && <AttachSuccessView info={attachSuccess} />}
 
       {warning && (
         <WarningBanner tone="warning">
@@ -204,18 +256,22 @@ export function ContainersPanel() {
             <ContainerActionsView
               container={c}
               shipment={shipment}
+              attached={shipmentAttached}
               onAdd={() => void addShipmentToContainer(c.id)}
               onClose={() => requestClose(c.id)}
               onDetails={() => {
                 setDetailsFor(c.id);
                 setDetailsWarning(null);
               }}
+              onRemove={() => {
+                if (shipment) void removeShipmentFromContainer(c.id, shipment.barcode);
+              }}
             />
           }
         />
       ))}
 
-      <Card title={t("containers.createTitle")}>
+      <Modal open={createOpen} title={t("containers.create.open")} onClose={() => setCreateOpen(false)}>
         <form className="ui-form" onSubmit={(e) => void submitCreate(e)}>
           <label>
             {t("containers.create.category")}
@@ -260,9 +316,14 @@ export function ContainersPanel() {
               onChange={(e) => setMaxWeight(e.target.value)}
             />
           </label>
-          <Button type="submit">{t("containers.create.submit")}</Button>
+          <div className="ui-modal__footer">
+            <Button type="submit">{t("containers.create.submit")}</Button>
+            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
+              {t("containers.create.cancel")}
+            </Button>
+          </div>
         </form>
-      </Card>
+      </Modal>
 
       {detailsContainer && (
         <ContainerDetailsModal

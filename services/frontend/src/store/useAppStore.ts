@@ -7,6 +7,12 @@ import type { Container, Shipment } from "../shared/types";
 
 export type ShipmentErrorKind = "validation" | "not_found" | "error";
 
+/** Модули рабочего места — шаги маршрута оператора SC-001 (issue #12). */
+export type AppModule = "registration" | "containers" | "documents";
+
+/** Доступность бэкенда: unknown — проверка ещё не выполнялась. */
+export type BackendState = "unknown" | "ok" | "down";
+
 export interface ContainerWarning {
   /** Текст причины от бэкенда (BR-003: переполнение, ёмкость закрыта) */
   message: string;
@@ -14,6 +20,12 @@ export interface ContainerWarning {
   containerId: number;
   /** Вес отправления, которое не удалось вложить, — для подбора другой ёмкости */
   itemWeightG: number;
+}
+
+/** Успешное вложение — фидбек оператору с подсказкой следующего шага (issue #12). */
+export interface AttachSuccess {
+  barcode: string;
+  containerId: number;
 }
 
 interface AppState {
@@ -29,12 +41,23 @@ interface AppState {
   containers: Container[];
   /** Отказ вложения (SC-005): причина + данные для подсказки другой ёмкости */
   containerWarning: ContainerWarning | null;
+  /** Успешное вложение: куда вложено + подсказка «что дальше» (issue #12) */
+  attachSuccess: AttachSuccess | null;
+  /** Активный модуль рабочего места — шаг маршрута оператора SC-001 (issue #12) */
+  activeModule: AppModule;
+  /** Доступность бэкенда (проверка /health, issue #12: ошибка на стыке → баннер) */
+  backendState: BackendState;
+  /** Причина недоступности бэкенда — текст для баннера */
+  backendReason: string | null;
 
   setShipment: (shipment: Shipment | null) => void;
   setShipmentError: (message: string | null, kind?: ShipmentErrorKind | null) => void;
   setShipmentLoading: (loading: boolean) => void;
   setContainers: (containers: Container[]) => void;
   setContainerWarning: (warning: ContainerWarning | null) => void;
+  setAttachSuccess: (success: AttachSuccess | null) => void;
+  setActiveModule: (module: AppModule) => void;
+  setBackendState: (state: BackendState, reason?: string | null) => void;
   reset: () => void;
 }
 
@@ -45,14 +68,29 @@ export const useAppStore = create<AppState>((set) => ({
   shipmentLoading: false,
   containers: [],
   containerWarning: null,
+  attachSuccess: null,
+  activeModule: "registration",
+  backendState: "unknown",
+  backendReason: null,
 
   setShipment: (shipment) =>
-    set({ shipment, shipmentError: null, shipmentErrorKind: null, shipmentLoading: false }),
+    set({
+      shipment,
+      shipmentError: null,
+      shipmentErrorKind: null,
+      shipmentLoading: false,
+      // Новый скан — предыдущее вложение больше не «текущее» действие (issue #12)
+      attachSuccess: null,
+    }),
   setShipmentError: (message, kind = message ? "error" : null) =>
     set({ shipmentError: message, shipmentErrorKind: message ? kind : null }),
   setShipmentLoading: (shipmentLoading) => set({ shipmentLoading }),
   setContainers: (containers) => set({ containers }),
   setContainerWarning: (containerWarning) => set({ containerWarning }),
+  setAttachSuccess: (attachSuccess) => set({ attachSuccess }),
+  setActiveModule: (activeModule) => set({ activeModule }),
+  setBackendState: (backendState, reason = null) =>
+    set({ backendState, backendReason: backendState === "down" ? reason : null }),
   reset: () =>
     set({
       shipment: null,
@@ -61,5 +99,9 @@ export const useAppStore = create<AppState>((set) => ({
       shipmentLoading: false,
       containers: [],
       containerWarning: null,
+      attachSuccess: null,
+      activeModule: "registration",
+      backendState: "unknown",
+      backendReason: null,
     }),
 }));

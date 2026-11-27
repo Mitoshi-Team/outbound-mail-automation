@@ -3,7 +3,8 @@
 Печатные формы отдаются готовым HTML (BR-011): фронт показывает превью в
 iframe и печатает средствами браузера (PDF). Первичная печать ярлыка — POST
 (фиксирует «ярлык напечатан»), повторная — GET того же шаблона с водяным
-знаком «не для печати» (BR-016). Накладная ф.23а — только количества (BR-010).
+знаком «копия · повторная печать» (BR-016, правка формулировки). Накладная
+ф.23а — только количества (BR-010).
 
 Вес брутто ярлыка — общая масса ёмкости weight_g: тара + вложения (BR-015,
 масса тары вводится оператором в реквизитах ёмкости, change #10).
@@ -140,7 +141,7 @@ async def print_label(
 async def reprint_label(
     container_id: int, session: AsyncSession = Depends(get_session)
 ) -> HTMLResponse:
-    """Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «не для печати» (BR-016)."""
+    """Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «копия · повторная печать» (BR-016)."""
     container, shipment_kinds = await _load_label_context(container_id, session)
     if container.container_kind == RPO_GROUP_KIND:
         raise HTTPException(
@@ -215,7 +216,7 @@ async def print_f16(container_id: int, session: AsyncSession = Depends(get_sessi
 
 @router.get("/containers/{container_id}/f16", response_class=HTMLResponse)
 async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_session)) -> HTMLResponse:
-    """Повторная печать ф.16 — водяной знак «не для печати» (BR-016)."""
+    """Повторная печать ф.16 — водяной знак «копия · повторная печать» (BR-016)."""
     container, rows = await _load_f16_context(container_id, session)
     return HTMLResponse(
         render_f16_html(

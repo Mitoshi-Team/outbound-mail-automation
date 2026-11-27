@@ -1,4 +1,6 @@
-/* Стили UI-kit компонентов. Классы ui-* — только из кита, самодельная вёрстка запрещена. */
+/* Стили UI-kit компонентов. Классы ui-* — только из кита, самодельная вёрстка запрещена.
+   Стиль: бело-синее «отделение почты» — светлые поверхности, синие акценты,
+   мягкие тени, крупные радиусы (RS-010: значения — токены из tokens.css). */
 
 body {
   font-family: var(--font);
@@ -7,6 +9,7 @@ body {
   margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
 }
 
 /* --- PageHeader --- */
@@ -15,12 +18,14 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
-  border-bottom: 2px solid var(--color-primary);
-  padding-bottom: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .ui-page-header__title {
   font-size: var(--font-size-h1);
+  font-weight: 700;
+  letter-spacing: -0.01em;
   margin: 0;
 }
 
@@ -39,17 +44,41 @@ body {
   flex: 1;
   font-size: var(--font-size-base);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ui-search-bar__input:hover {
+  border-color: var(--color-muted);
+}
+
+.ui-search-bar__input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: var(--ring);
+}
+
+.ui-search-bar__input[aria-invalid="true"] {
+  border-color: var(--color-error);
 }
 
 /* --- Button --- */
 .ui-button {
   font-size: var(--font-size-base);
-  padding: var(--space-2) var(--space-3);
+  font-weight: 500;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius);
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ui-button:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
 }
 
 .ui-button:disabled {
@@ -62,10 +91,20 @@ body {
   color: #fff;
 }
 
+.ui-button--primary:hover:not(:disabled) {
+  background: var(--color-primary-dark);
+}
+
 .ui-button--secondary {
   background: var(--color-surface);
   color: var(--color-text);
-  border-color: var(--color-border);
+  border-color: var(--color-border-strong);
+}
+
+.ui-button--secondary:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary-dark);
+  background: var(--color-primary-soft);
 }
 
 .ui-button--danger {
@@ -77,15 +116,16 @@ body {
 .ui-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  padding: var(--space-3);
-  margin-bottom: var(--space-3);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .ui-card__title {
   font-size: var(--font-size-h2);
-  margin: 0 0 var(--space-2);
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
 }
 
 /* --- ShipmentCard / определения полей --- */
@@ -106,88 +146,91 @@ body {
 }
 
 .ui-fields dd.modified {
-  background: #fff7e0;
+  background: var(--color-warning-soft);
   border: 1px solid var(--color-warning);
-  border-radius: 4px;
+  border-radius: var(--space-1);
   padding: 0 var(--space-1);
 }
 
-/* --- StatusChip --- */
+/* --- StatusChip: светлые тонированные пилюли вместо заливки --- */
 .ui-status-chip {
   display: inline-block;
   padding: 2px var(--space-2);
   border-radius: 999px;
   font-size: 13px;
-  background: var(--color-border);
+  font-weight: 500;
+  background: #eef2f6;
+  color: var(--color-muted);
 }
 
 .ui-status-chip--ok {
-  background: var(--color-success);
-  color: #fff;
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .ui-status-chip--progress {
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
 }
 
 .ui-status-chip--warn {
-  background: var(--color-warning);
-  color: #fff;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
-/* --- WarningBanner --- */
+/* --- WarningBanner: тонированный фон + акцентная планка слева --- */
 .ui-banner {
   border-radius: var(--radius);
-  padding: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+  border: 1px solid transparent;
+  border-left-width: 3px;
 }
 
 .ui-banner--error {
-  background: #fdecea;
+  background: var(--color-error-soft);
   color: var(--color-error);
-  border: 1px solid var(--color-error);
+  border-color: #fecdca;
+  border-left-color: var(--color-error);
 }
 
 .ui-banner--warning {
-  background: #fff7e0;
+  background: var(--color-warning-soft);
   color: var(--color-warning);
-  border: 1px solid var(--color-warning);
+  border-color: #fedf89;
+  border-left-color: var(--color-warning);
 }
 
 .ui-banner--info {
-  background: #e8f0fe;
+  background: var(--color-primary-soft);
   color: var(--color-primary-dark);
-  border: 1px solid var(--color-primary);
-}
-
-/* --- WarningBanner --- */
-.ui-banner {
-  border-radius: var(--radius);
-  padding: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-2);
+  border-color: #c5d8fb;
+  border-left-color: var(--color-primary);
 }
 
 /* --- ContainerCard --- */
 .ui-container-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: var(--space-3);
-  margin-bottom: var(--space-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 
 .ui-container-card__progress {
-  height: 8px;
+  height: 6px;
   background: var(--color-bg);
   border-radius: 999px;
   overflow: hidden;
-  margin: var(--space-1) 0;
+  margin: var(--space-2) 0;
 }
 
 .ui-container-card__progress-bar {
   height: 100%;
-  background: var(--color-primary);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary-dark));
+  border-radius: 999px;
+  transition: width 0.2s ease;
 }
 
 .ui-container-card__items {
@@ -195,7 +238,7 @@ body {
   font-size: 13px;
 }
 
-/* --- DataTable --- */
+/* --- DataTable: светлые разделители строк вместо жёсткой сетки --- */
 .ui-table {
   width: 100%;
   border-collapse: collapse;
@@ -203,26 +246,34 @@ body {
 
 .ui-table th,
 .ui-table td {
-  border: 1px solid var(--color-border);
-  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-2);
   text-align: left;
 }
 
 .ui-table th {
-  background: #f0f0f0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-muted);
+  background: var(--color-bg);
+}
+
+.ui-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* --- Форма создания сущности: подпись строго над своим полем (иначе значение
        вводят в чужое поле — дефект из проверки PR #13) --- */
 .ui-form {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .ui-form label {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   font-size: 13px;
+  font-weight: 500;
   color: var(--color-muted);
 }
 
@@ -232,35 +283,152 @@ body {
   box-sizing: border-box;
   font-size: var(--font-size-base);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
+  background: var(--color-surface);
   color: var(--color-text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* --- Modal --- */
+.ui-form select:hover,
+.ui-form input:hover {
+  border-color: var(--color-muted);
+}
+
+.ui-form select:focus,
+.ui-form input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: var(--ring);
+}
+
+/* --- Modal: шапка (заголовок + крестик) / контент / футер-слот --- */
 .ui-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgb(0 0 0 / 40%);
+  background: rgb(16 24 40 / 45%);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: var(--space-4);
+  z-index: 10;
 }
 
 .ui-modal {
   background: var(--color-surface);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   min-width: 320px;
-  max-width: 640px;
+  width: min(640px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: hidden auto;
+}
+
+.ui-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ui-modal__title {
+  font-size: var(--font-size-h2);
+  font-weight: 600;
+  margin: 0;
+}
+
+/* Крестик закрытия справа сверху (issue #12: элемент в каждой модалке) */
+.ui-modal__close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--space-2);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ui-modal__close:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.ui-modal__close:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.ui-modal__body {
+  padding: var(--space-5);
+}
+
+/* Футер модалки: действия справа, отделены планкой (панель документов) */
+.ui-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Рамка предпросмотра документа (накладная, ярлык, ф.16) */
+.ui-doc-preview {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.ui-doc-preview__frame {
+  display: block;
+  width: 100%;
+  height: clamp(420px, 62vh, 640px);
+  border: none;
+  background: #fff;
+}
+
+/* --- Заголовок панели с кнопкой действия («+» — новая ёмкость, issue #12) --- */
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.panel-heading h2 {
+  margin: 0;
+}
+
+.panel-heading__add {
+  flex: none;
+  /* Плюс строго по центру: флекс-центрирование, а не текстовая базовая линия */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+  border-radius: var(--space-2);
 }
 
 /* --- Layout рабочего места --- */
 .ui-layout {
   display: grid;
   grid-template-columns: 1fr 320px;
-  gap: var(--space-3);
+  gap: var(--space-4);
   align-items: start;
 }
 

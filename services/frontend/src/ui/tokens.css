@@ -1,18 +1,24 @@
-/* Дизайн-токены UI-kit — единственный источник стиля.
-   Меняются здесь и только здесь (RS: forbid magic values в компонентах). */
+/* Дизайн-токены UI-kit — единый источник стилей (RS: forbid magic values в компонентах).
+   Палитра «отделения почты»: белые поверхности, синие акценты. */
 
 :root {
   /* Палитра */
-  --color-primary: #1a56db;
-  --color-primary-dark: #1441a8;
-  --color-bg: #f5f6fa;
+  --color-primary: #2563eb;
+  --color-primary-dark: #1d4ed8;
+  --color-primary-soft: #eaf1fe;
+  --color-bg: #f3f6fb;
+  --color-bg-deep: #e9eef7;
   --color-surface: #ffffff;
-  --color-text: #1a1a1a;
-  --color-muted: #6b7280;
-  --color-error: #b00020;
-  --color-warning: #b45309;
-  --color-success: #0e8a16;
-  --color-border: #d1d5db;
+  --color-text: #101828;
+  --color-muted: #667085;
+  --color-error: #d92d20;
+  --color-error-soft: #fef3f2;
+  --color-warning: #b54708;
+  --color-warning-soft: #fffaeb;
+  --color-success: #067647;
+  --color-success-soft: #ecfdf3;
+  --color-border: #e4e9f2;
+  --color-border-strong: #cdd5e0;
 
   /* Типографика */
   --font: "Segoe UI", Arial, sans-serif;
@@ -25,6 +31,10 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --radius: 8px;
-  --shadow: 0 1px 3px rgb(0 0 0 / 12%);
+  --space-5: 24px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 10%);
+  --shadow-lg: 0 12px 32px rgb(16 24 40 / 18%);
+  --ring: 0 0 0 3px var(--color-primary-soft);
 }
