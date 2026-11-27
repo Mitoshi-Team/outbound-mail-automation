@@ -10,8 +10,9 @@ BR-015. DoD issue #10: реквизиты видны после перезагр
 import asyncio
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
-from app.models import Shipment
+from app.models import Container, Shipment
 from app.reference import PHYSICAL_MAX_WEIGHT_G
 from app.rendering import WATERMARK_TEXT
 
@@ -83,6 +84,65 @@ def test_details_recalculate_gross_weight(client: TestClient) -> None:
     body = client.get(f"/api/containers/{container_id}").json()
     assert body["tara_weight_g"] == 800
     assert body["weight_g"] == 4_800  # 800 тара + 4000 вложения, а не 4500 + ошибка
+
+
+def test_details_kind_change_applies_reference_limit(client: TestClient) -> None:
+    """RS-015 (ревью PR #19): смена вида тары переносит справочный лимит (BR-003) —
+    паллета, «переделанная» в ящик, не сохраняет 500-килограммовый лимит."""
+    container_id = create_container(client, container_kind="паллета")  # лимит 500 кг
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"container_kind": "ящик"}
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["container_kind"] == "ящик"
+    assert body["max_weight_g"] == 10_000  # справочный лимит нового вида
+
+
+def test_details_kind_change_unknown_kind_rejected(client: TestClient) -> None:
+    """RS-015: вид тары вне справочника — та же 422, что при создании (BR-003)."""
+    container_id = create_container(client)
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"container_kind": "рюкзак"}
+    )
+    assert res.status_code == 422
+    assert "рюкзак" in res.json()["detail"]
+
+
+def test_details_tara_change_over_limit_rejected(client: TestClient) -> None:
+    """RS-015 (ревью PR #19): брутто с новой тарой сверх лимита — 409 до сохранения,
+    состояние ёмкости не меняется (RT-008)."""
+    container_id = create_container(client)
+    client.post(
+        f"/api/containers/{container_id}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": 9_000},
+    )
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"tara_weight_g": 2_000}
+    )
+    assert res.status_code == 409
+    assert "Переполнение" in res.json()["detail"]
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["tara_weight_g"] == 0  # изменение не «протекло»
+    assert body["weight_g"] == 9_000
+
+
+def test_details_tara_exactly_at_limit_accepted(client: TestClient) -> None:
+    """Граничный случай (RT-008): брутто ровно на лимите — реквизиты принимаются."""
+    container_id = create_container(client)
+    client.post(
+        f"/api/containers/{container_id}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": 9_500},
+    )
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"tara_weight_g": 500}
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["weight_g"] == 10_000
 
 
 def test_details_of_closed_container_rejected(client: TestClient) -> None:
@@ -221,6 +281,92 @@ def test_f16_lists_group_items_with_watermark_on_reprint(
     reprint = client.get(f"/api/documents/containers/{group['id']}/f16")
     assert reprint.status_code == 200, reprint.text
     assert WATERMARK_TEXT in reprint.text  # BR-016
+
+
+def test_rpo_group_not_creatable_via_regular_create(client: TestClient) -> None:
+    """RS-012 (ревью PR #19): обходной путь создания группы — только через /rpo-group."""
+    res = client.post(
+        "/api/containers", json={"category": "сборная", "container_kind": "группа РПО"}
+    )
+    assert res.status_code == 409
+    assert "rpo-group" in res.json()["detail"]
+
+
+def test_rpo_group_not_creatable_via_details(client: TestClient) -> None:
+    """RS-012 (ревью PR #19): смена вида тары на «группа РПО» — тот же запрет."""
+    container_id = create_container(client)
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"container_kind": "группа РПО"}
+    )
+    assert res.status_code == 409
+    assert "rpo-group" in res.json()["detail"]
+
+
+def test_rpo_group_unique_index_enforced_in_db(session_factory) -> None:
+    """RS-012 (ревью PR #19): инвариант «открытая группа РПО одна» держит БД —
+    вторая открытая группа невозможна физически (partial unique index)."""
+
+    async def _seed_two() -> None:
+        async with session_factory() as session:
+            session.add(
+                Container(
+                    category="сборная",
+                    container_kind="группа РПО",
+                    content_kind="С рег. отправлениями",
+                    tara_model="Без тары",
+                    max_weight_g=None,
+                    status="open",
+                )
+            )
+            await session.commit()
+        async with session_factory() as session:
+            session.add(
+                Container(
+                    category="сборная",
+                    container_kind="группа РПО",
+                    content_kind="С рег. отправлениями",
+                    tara_model="Без тары",
+                    max_weight_g=None,
+                    status="open",
+                )
+            )
+            try:
+                await session.commit()
+                raise AssertionError("вторая открытая группа прошла мимо uq_one_open_rpo_group")
+            except IntegrityError:
+                await session.rollback()
+
+    asyncio.run(_seed_two())
+
+
+def test_rpo_group_race_reuses_existing_row(client: TestClient, session_factory) -> None:
+    """RS-012 (ревью PR #19): запрос при уже созданной группе переиспользует
+    строку победителя — двух открытых групп нет ни при каком порядке вызовов."""
+
+    async def _seed() -> None:
+        async with session_factory() as session:
+            session.add(
+                Container(
+                    category="сборная",
+                    container_kind="группа РПО",
+                    content_kind="С рег. отправлениями",
+                    tara_model="Без тары",
+                    max_weight_g=None,
+                    status="open",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(_seed())
+
+    res = client.post("/api/containers/rpo-group")
+    assert res.status_code == 200, res.text
+    open_groups = [
+        c
+        for c in client.get("/api/containers").json()["containers"]
+        if c["container_kind"] == "группа РПО" and c["status"] == "open"
+    ]
+    assert len(open_groups) == 1
 
 
 def test_regular_shipment_rejected_for_rpo_group(client: TestClient) -> None:

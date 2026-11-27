@@ -37,13 +37,13 @@ const ru = {
   "containers.details.sealNumber": "Номер пломбы (если имеется)",
   "containers.details.taraWeight": "Масса тары, г",
   "containers.details.save": "Сохранить реквизиты",
+  "containers.details.readOnly": "просмотр — ёмкость закрыта",
   "containers.details.incomplete": "Закрытие заблокировано — заполните обязательные реквизиты",
   "containers.details.invalidTaraWeight": "Масса тары — целое число граммов (например, 500). Проверьте ввод — реквизиты не сохранены.",
 
   // Негабарит → группа РПО (BR-004, SC-010)
   "containers.rpo.notice": "Отправление не помещается ни в одну ёмкость — сгруппируйте его в группу РПО.",
   "containers.rpo.action": "В группу РПО",
-  "containers.rpo.notOversize": "В группу РПО вкладываются только негабаритные отправления",
 
   // Карточка отправления
   "shipments.oversizeBadge": "Негабарит: не помещается в стандартную тару — направьте в группу РПО (BR-004)",

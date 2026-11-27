@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
+import type { Container, Shipment } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
 import { Button, Card, ContainerCard, Input, WarningBanner } from "../ui";
 import {
@@ -29,6 +30,67 @@ const DIRECTION_OPTIONS = [
   "Казань 420000",
   "Новосибирск 630000",
 ];
+
+type ActionsViewProps = {
+  container: Container;
+  shipment: Shipment | null;
+  onAdd: () => void;
+  onClose: () => void;
+  onDetails: () => void;
+};
+
+/**
+ * Действия по ёмкости в зависимости от её состояния (RS-012 в UI, замечание
+ * ревью PR #19): закрытая — без «Закрыть», реквизиты открываются в режиме
+ * просмотра; группа РПО не имеет действий (ф.16 — в панели документов).
+ * Чистая вьюха из пропсов — тестируемость в node-рендере (как DocumentsView).
+ */
+export function ContainerActionsView({
+  container,
+  shipment,
+  onAdd,
+  onClose,
+  onDetails,
+}: ActionsViewProps) {
+  if (container.container_kind === CONTAINER_KIND_RPO_GROUP) {
+    // Реквизиты «Без тары» ставит система (руководство СИП п. 3.1.2.3), закрытие
+    // группе не нужно — ф.16 печатается в панели документов
+    return null;
+  }
+
+  const alreadyInside =
+    shipment != null && container.items.some((i) => i.barcode === shipment.barcode);
+  // Вложение блокируется по состоянию (дублирует проверки бэкенда, DoD issue #9):
+  const disabledReason = !shipment
+    ? t("containers.noShipment")
+    : container.status !== CONTAINER_STATUS.OPEN
+      ? t("containers.closed")
+      : alreadyInside
+        ? t("containers.alreadyInside")
+        : null;
+  const closed = container.status !== CONTAINER_STATUS.OPEN;
+
+  return (
+    <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+      <Button
+        type="button"
+        disabled={disabledReason !== null}
+        title={disabledReason ?? undefined}
+        onClick={onAdd}
+      >
+        {t("containers.addItem")}
+      </Button>
+      {!closed && (
+        <Button type="button" variant="secondary" onClick={onClose}>
+          {t("containers.close")}
+        </Button>
+      )}
+      <Button type="button" variant="secondary" onClick={onDetails}>
+        {t("containers.details.action")}
+      </Button>
+    </div>
+  );
+}
 
 /**
  * Правая колонка рабочего места (способность 2, change 9-containers-screen,
@@ -134,58 +196,24 @@ export function ContainersPanel() {
       )}
 
       {containers.length === 0 && <p>{t("containers.empty")}</p>}
-      {containers.map((c) => {
-        // Проверки на фронте дублируют бэкенд (DoD issue #9, RS-012):
-        // закрытая ёмкость и уже вложенное отправление — кнопка заблокирована с пояснением.
-        const alreadyInside =
-          shipment != null && c.items.some((i) => i.barcode === shipment.barcode);
-        const isRpoGroup = c.container_kind === CONTAINER_KIND_RPO_GROUP;
-        // В физическую ёмкость — обычное вложение; в группу РПО — только негабарит (BR-004)
-        const disabledReason = !shipment
-          ? t("containers.noShipment")
-          : c.status !== CONTAINER_STATUS.OPEN
-            ? t("containers.closed")
-            : alreadyInside
-              ? t("containers.alreadyInside")
-              : isRpoGroup && !shipment.oversize
-                ? t("containers.rpo.notOversize")
-                : null;
-        return (
-          <ContainerCard
-            key={c.id}
-            container={c}
-            actions={
-              // Группа РПО: реквизиты «Без тары» ставит система (руководство СИП
-              // п. 3.1.2.3), закрытие ей не нужно — ф.16 печатается в панели документов
-              isRpoGroup ? undefined : (
-                <>
-                  <Button
-                    type="button"
-                    disabled={disabledReason !== null}
-                    title={disabledReason ?? undefined}
-                    onClick={() => void addShipmentToContainer(c.id)}
-                  >
-                    {t("containers.addItem")}
-                  </Button>
-                  <Button type="button" variant="secondary" onClick={() => requestClose(c.id)}>
-                    {t("containers.close")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setDetailsFor(c.id);
-                      setDetailsWarning(null);
-                    }}
-                  >
-                    {t("containers.details.action")}
-                  </Button>
-                </>
-              )
-            }
-          />
-        );
-      })}
+      {containers.map((c) => (
+        <ContainerCard
+          key={c.id}
+          container={c}
+          actions={
+            <ContainerActionsView
+              container={c}
+              shipment={shipment}
+              onAdd={() => void addShipmentToContainer(c.id)}
+              onClose={() => requestClose(c.id)}
+              onDetails={() => {
+                setDetailsFor(c.id);
+                setDetailsWarning(null);
+              }}
+            />
+          }
+        />
+      ))}
 
       <Card title={t("containers.createTitle")}>
         <form className="ui-form" onSubmit={(e) => void submitCreate(e)}>
@@ -240,6 +268,7 @@ export function ContainersPanel() {
         <ContainerDetailsModal
           container={detailsContainer}
           warning={detailsWarning}
+          readOnly={detailsContainer.status !== CONTAINER_STATUS.OPEN}
           onClose={() => {
             setDetailsFor(null);
             setDetailsWarning(null);

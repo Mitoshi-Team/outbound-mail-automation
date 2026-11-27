@@ -57,6 +57,17 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
             ).scalar()
             assert count == 1  # существующие данные не потеряны
 
+        # RS-012 (ревью PR #19): инвариант одной открытой группы РПО достроен
+        async with engine.begin() as conn:
+            def _indexes(sync_conn) -> list[tuple[str, bool]]:
+                return [
+                    (i["name"], i["unique"])
+                    for i in inspect(sync_conn).get_indexes("containers")
+                ]
+
+            indexes = await conn.run_sync(_indexes)
+        assert ("uq_one_open_rpo_group", True) in indexes, indexes
+
     asyncio.run(_check())
     asyncio.run(engine.dispose())
 

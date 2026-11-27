@@ -147,4 +147,46 @@ describe("sendToRpoGroup — негабарит в виртуальную гру
     await sendToRpoGroup();
     expect(postMock).not.toHaveBeenCalled();
   });
+
+  it("регрессия ревью PR #19 (RS-014): скан нового ШИ, пока создаётся группа, не подменяет вложение", async () => {
+    // Ответ группы задержан — в этот промежуток оператор сканирует следующее отправление
+    let releaseGroup!: (value: unknown) => void;
+    postMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseGroup = resolve;
+        }) as never,
+    );
+    postMock.mockResolvedValueOnce({ data: {}, error: undefined } as never);
+
+    const original = {
+      barcode: "IN261116000001",
+      mail_kind: "Посылка",
+      weight_g: 503_000,
+      short_name: null,
+      category: null,
+      delivery_method: null,
+      origin_flag: null,
+      oversize: true,
+      status: "найдено",
+    };
+    useAppStore.getState().setShipment(original);
+
+    const pending = sendToRpoGroup();
+    useAppStore.getState().setShipment({
+      ...original,
+      barcode: "IN261116000002",
+      weight_g: 19,
+      oversize: false,
+    });
+    releaseGroup({ data: { id: 5, container_kind: "группа РПО", items: [] }, error: undefined });
+    await pending;
+
+    // В группу вложено ИСХОДНОЕ отправление, а не отсканированное следом
+    const posts = postMock.mock.calls as unknown as [string, { body: Record<string, unknown> }][];
+    expect(posts[1][1].body).toEqual({
+      shipment_barcode: "IN261116000001",
+      weight_g: 503_000,
+    });
+  });
 });

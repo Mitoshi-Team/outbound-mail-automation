@@ -1,6 +1,7 @@
 import { api } from "../shared/api/client";
 import { extractDetail } from "../shared/api/extractDetail";
 import { t } from "../shared/i18n";
+import type { Shipment } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
 import { parseWeightLimitG } from "./parseWeightLimit";
 
@@ -76,13 +77,17 @@ export async function createContainer(input: NewContainer): Promise<boolean> {
 }
 
 /**
- * Вложить проверенное отправление в ёмкость (BR-003: лимит проверяет бэкенд).
+ * Вложить отправление в ёмкость (BR-003: лимит проверяет бэкенд).
+ * Отправление передаётся явно (RS-014): многошаговое действие не перечитывает
+ * store между шагами — скан нового ШИ во время запроса не подменяет вложение.
  * При 409 (переполнение/закрыта) пишет containerWarning — панель покажет причину
  * и предложит другую ёмкость (SC-005).
  */
-export async function addShipmentToContainer(containerId: number): Promise<boolean> {
-  const { shipment, setContainerWarning } = useAppStore.getState();
-  if (!shipment) return false;
+export async function addItemToContainer(
+  containerId: number,
+  shipment: Shipment,
+): Promise<boolean> {
+  const { setContainerWarning } = useAppStore.getState();
 
   const { error } = await api.POST("/api/containers/{container_id}/items", {
     params: { path: { container_id: containerId } },
@@ -99,6 +104,12 @@ export async function addShipmentToContainer(containerId: number): Promise<boole
     itemWeightG: shipment.weight_g,
   });
   return false;
+}
+
+/** Вложить текущее проверенное отправление из store (обёртка над addItemToContainer). */
+export function addShipmentToContainer(containerId: number): Promise<boolean> {
+  const shipment = useAppStore.getState().shipment;
+  return shipment ? addItemToContainer(containerId, shipment) : Promise.resolve(false);
 }
 
 /** Закрыть ёмкость (реквизиты при закрытии — change #10) и обновить список. */
@@ -163,6 +174,8 @@ export async function saveContainerDetails(
  * Отправить негабаритное отправление в виртуальную группу РПО (BR-004, SC-010):
  * открытая группа переиспользуется (RS-012), затем вложение обычным порядком —
  * его предупреждение об отказе панель показывает из store.
+ * Отправление фиксируется в момент старта (RS-014): скан следующего ШИ, пока
+ * создаётся группа, не подменяет вложение (регрессия ревью PR #19).
  */
 export async function sendToRpoGroup(): Promise<void> {
   const { shipment, setContainerWarning } = useAppStore.getState();
@@ -178,5 +191,5 @@ export async function sendToRpoGroup(): Promise<void> {
     return;
   }
   // Вложение — тот же контракт, что и для физических ёмкостей; лимита у группы нет (BR-003)
-  await addShipmentToContainer(data.id);
+  await addItemToContainer(data.id, shipment);
 }

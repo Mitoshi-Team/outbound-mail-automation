@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -27,6 +27,19 @@ class Shipment(Base):
 
 class Container(Base):
     """Ёмкость исходящей почты (спека: openspec/specs/containers)."""
+
+    # RS-012: инвариант «открытая группа РПО одна» — на уровне БД (partial unique
+    # index): поиск+вставка в роутере не атомарны, гонку параллельных запросов
+    # ловит только СУБД. Значения предиката — константы из app/reference.py.
+    __table_args__ = (
+        Index(
+            "uq_one_open_rpo_group",
+            "container_kind",
+            unique=True,
+            postgresql_where=text("container_kind = 'группа РПО' AND status = 'open'"),
+            sqlite_where=text("container_kind = 'группа РПО' AND status = 'open'"),
+        ),
+    )
 
     __tablename__ = "containers"
 

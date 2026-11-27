@@ -83,4 +83,21 @@ describe("ContainerDetailsModal — форма реквизитов (change #10)
     expect(html).toContain("Закрытие заблокировано");
     expect(html).toContain("вид вложения, модель тары");
   });
+
+  it("регрессия ревью PR #19: закрытая ёмкость — режим просмотра, сохранения нет (RS-012)", () => {
+    const html = renderToStaticMarkup(
+      <ContainerDetailsModal
+        container={containerFixture({ id: 5, status: "closed" })}
+        warning={null}
+        readOnly
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain("просмотр — ёмкость закрыта");
+    expect(html).not.toContain("Сохранить реквизиты");
+    expect(html).toContain("disabled");
+    // Полем с предупреждением о недостающих реквизитах закрытая ёмкость не тревожится
+    expect(html).not.toContain("Закрытие заблокировано");
+  });
 });

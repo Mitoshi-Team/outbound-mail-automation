@@ -108,12 +108,16 @@ async def list_containers(session: AsyncSession = Depends(get_session)) -> Conta
 async def create_container(
     payload: ContainerIn, session: AsyncSession = Depends(get_session)
 ) -> ContainerOut:
+    if payload.container_kind == RPO_GROUP_KIND:
+        # BR-004 + RS-012: группа РПО виртуальная, создаётся только через
+        # /rpo-group — иначе обходной путь ломал бы инвариант одной открытой группы
+        raise HTTPException(
+            status_code=409,
+            detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
+        )
     _validate_content_kind(payload.content_kind)
     data = payload.model_dump()
-    if data["container_kind"] == RPO_GROUP_KIND:
-        # BR-003/BR-004: виртуальная группа РПО — без лимита массы
-        data["max_weight_g"] = None
-    elif data["max_weight_g"] is None:
+    if data["max_weight_g"] is None:
         # Лимит не задан — подставляем справочный по виду тары (BR-003)
         reference_limit = KIND_MAX_WEIGHT_G.get(data["container_kind"])
         if reference_limit is None:
@@ -136,30 +140,40 @@ async def create_container(
     return ContainerOut.model_validate(container, from_attributes=True)
 
 
+async def _open_rpo_group(session: AsyncSession) -> Container | None:
+    """Открытая виртуальная группа РПО, если есть (BR-004)."""
+    return await session.scalar(
+        select(Container).where(
+            Container.container_kind == RPO_GROUP_KIND, Container.status == "open"
+        )
+    )
+
+
+async def _container_with_items(container: Container, session: AsyncSession) -> ContainerOut:
+    items = (
+        (
+            await session.execute(
+                select(ContainerItem).where(ContainerItem.container_id == container.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return to_dict(container, list(items))
+
+
 @router.post("/rpo-group", response_model=ContainerOut)
 async def ensure_rpo_group(session: AsyncSession = Depends(get_session)) -> ContainerOut:
     """Виртуальная группа РПО для негабарита (BR-004, SC-010).
 
     RS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.
-    Руководство СИП п. 3.1.2.3: вид вложения «С рег. отправлениями»,
-    модель тары «Без тары» ставится системой.
+    Гонку параллельных запросов ловит partial unique index в БД. Руководство
+    СИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»
+    ставится системой.
     """
-    existing = await session.scalar(
-        select(Container).where(
-            Container.container_kind == RPO_GROUP_KIND, Container.status == "open"
-        )
-    )
+    existing = await _open_rpo_group(session)
     if existing is not None:
-        items = (
-            (
-                await session.execute(
-                    select(ContainerItem).where(ContainerItem.container_id == existing.id)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        return to_dict(existing, list(items))
+        return await _container_with_items(existing, session)
 
     container = Container(
         category=RPO_GROUP_CATEGORY,
@@ -169,11 +183,23 @@ async def ensure_rpo_group(session: AsyncSession = Depends(get_session)) -> Cont
         max_weight_g=None,  # BR-003: группа РПО не ограничена
     )
     session.add(container)
-    await session.flush()
+    try:
+        await session.flush()  # PK нужен для детерминированного ШИ ёмкости (BR-007)
+    except IntegrityError:
+        # Проиграли гонку параллельному созданию — инвариант одной открытой
+        # группы на уровне БД; переиспользуем победителя (RS-012)
+        await session.rollback()
+        existing = await _open_rpo_group(session)
+        if existing is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Не удалось создать группу РПО — повторите запрос",
+            ) from None
+        return await _container_with_items(existing, session)
     container.barcode = generate_container_barcode(container.id)
     await session.commit()
     await session.refresh(container)
-    return to_dict(container, [])
+    return await _container_with_items(container, session)
 
 
 @router.get("/{container_id}", response_model=ContainerOut)
@@ -210,29 +236,52 @@ async def update_container_details(
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
-
+    if payload.container_kind == RPO_GROUP_KIND:
+        # RS-012: смена вида — обходной путь создания второй группы; блокируем
+        raise HTTPException(
+            status_code=409,
+            detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
+        )
     _validate_content_kind(payload.content_kind)
+
+    # RS-015: считаем итог ДО изменений — сохранение атомарно, при отказе
+    # состояние не меняется (RT-008). Смена вида тары переносит справочный
+    # лимит нового вида (BR-003): паллета, «переделанная» в ящик, не может
+    # сохранить 500-килограммовый лимит.
+    new_kind = payload.container_kind or container.container_kind
+    if payload.container_kind is not None and payload.container_kind != container.container_kind:
+        reference_limit = KIND_MAX_WEIGHT_G.get(new_kind)
+        if reference_limit is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Неизвестный вид тары «{new_kind}» — задайте лимит массы явно (BR-003)"
+                ),
+            )
+        effective_limit: int | None = reference_limit
+    else:
+        effective_limit = container.max_weight_g
+
+    new_tara = payload.tara_weight_g if payload.tara_weight_g is not None else container.tara_weight_g
+    new_weight = container.weight_g - container.tara_weight_g + new_tara
+    if effective_limit is not None and new_weight > effective_limit:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Переполнение ёмкости: {new_weight} г брутто > лимита {effective_limit} г "
+                "(BR-003) — уменьшите массу тары или освободите ёмкость"
+            ),
+        )
+
     # Частичное обновление: None — поле не менять (оператор дозаполняет по одному)
     updates = payload.model_dump(exclude_unset=True, exclude_none=True)
-    old_tara_weight = container.tara_weight_g
     for field, value in updates.items():
         setattr(container, field, value)
-    if payload.tara_weight_g is not None:
-        # Брутто пересчитывается: тара новая + вложения прежние (BR-015)
-        container.weight_g += container.tara_weight_g - old_tara_weight
+    container.max_weight_g = effective_limit
+    container.weight_g = new_weight
     await session.commit()
     await session.refresh(container)
-
-    items = (
-        (
-            await session.execute(
-                select(ContainerItem).where(ContainerItem.container_id == container_id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return to_dict(container, list(items))
+    return await _container_with_items(container, session)
 
 
 @router.post("/{container_id}/items")

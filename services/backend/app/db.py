@@ -55,6 +55,19 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> None:
                     {"bc": generate_container_barcode(container_id), "id": container_id},
                 )
 
+            # RS-012: инвариант «открытая группа РПО одна» — достраиваем индекс
+            # для БД, поднятых до change #10 (create_all индексы не достраивает).
+            # Колонки предиката есть в любой реальной схеме; вырожденные тестовые
+            # схемы пропускаем. SQL из констант, без пользовательского ввода (RSec-004).
+            if {"container_kind", "status"} <= existing.get("containers", set()):
+                await conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_open_rpo_group "
+                        "ON containers (container_kind) "
+                        "WHERE container_kind = 'группа РПО' AND status = 'open'"
+                    )
+                )
+
 
 async def get_session() -> AsyncSession:
     """FastAPI-зависимость: сессия БД на время запроса."""

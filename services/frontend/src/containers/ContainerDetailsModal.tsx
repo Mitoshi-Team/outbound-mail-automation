@@ -23,6 +23,8 @@ type Props = {
   container: Container;
   /** Причина открытия модалки: перечень недостающих реквизитов либо null */
   warning: string | null;
+  /** Режим просмотра: закрытая ёмкость не редактируется (RS-012 в UI) */
+  readOnly?: boolean;
   onClose: () => void;
 };
 
@@ -31,7 +33,7 @@ type Props = {
  * вид вложения, вид ёмкости, модель/номер тары, пломба, масса тары.
  * Сохранение — PUT /api/containers/{id}/details; ошибки API — баннер в модалке.
  */
-export function ContainerDetailsModal({ container, warning, onClose }: Props) {
+export function ContainerDetailsModal({ container, warning, readOnly = false, onClose }: Props) {
   const [contentKind, setContentKind] = useState(container.content_kind ?? "");
   const [category, setCategory] = useState(container.category);
   const [kind, setKind] = useState(container.container_kind);
@@ -65,8 +67,12 @@ export function ContainerDetailsModal({ container, warning, onClose }: Props) {
   };
 
   return (
-    <Modal open title={`${t("containers.details.title")} №${container.id}`} onClose={onClose}>
-      {error && (
+    <Modal
+      open
+      title={`${t("containers.details.title")} №${container.id}${readOnly ? ` — ${t("containers.details.readOnly")}` : ""}`}
+      onClose={onClose}
+    >
+      {!readOnly && error && (
         <WarningBanner tone={warning === error ? "warning" : "error"}>
           <div>{error}</div>
         </WarningBanner>
@@ -74,7 +80,7 @@ export function ContainerDetailsModal({ container, warning, onClose }: Props) {
       <form className="ui-form" onSubmit={(e) => void submit(e)}>
         <label>
           {t("containers.details.contentKind")}
-          <select value={contentKind} onChange={(e) => setContentKind(e.target.value)}>
+          <select value={contentKind} disabled={readOnly} onChange={(e) => setContentKind(e.target.value)}>
             <option value="">{t("containers.direction.unset")}</option>
             {CONTENT_KIND_OPTIONS.map((o) => (
               <option key={o} value={o}>
@@ -85,7 +91,7 @@ export function ContainerDetailsModal({ container, warning, onClose }: Props) {
         </label>
         <label>
           {t("containers.details.category")}
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select value={category} disabled={readOnly} onChange={(e) => setCategory(e.target.value)}>
             {CATEGORY_OPTIONS.map((o) => (
               <option key={o} value={o}>
                 {o}
@@ -95,7 +101,7 @@ export function ContainerDetailsModal({ container, warning, onClose }: Props) {
         </label>
         <label>
           {t("containers.details.kind")}
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select value={kind} disabled={readOnly} onChange={(e) => setKind(e.target.value)}>
             {KIND_OPTIONS.map((o) => (
               <option key={o} value={o}>
                 {o}
@@ -105,27 +111,30 @@ export function ContainerDetailsModal({ container, warning, onClose }: Props) {
         </label>
         <label>
           {t("containers.details.taraModel")}
-          <Input value={taraModel} onChange={(e) => setTaraModel(e.target.value)} />
+          <Input value={taraModel} disabled={readOnly} onChange={(e) => setTaraModel(e.target.value)} />
         </label>
         <label>
           {t("containers.details.taraNumber")}
-          <Input value={taraNumber} onChange={(e) => setTaraNumber(e.target.value)} />
+          <Input value={taraNumber} disabled={readOnly} onChange={(e) => setTaraNumber(e.target.value)} />
         </label>
         <label>
           {t("containers.details.sealNumber")}
-          <Input value={sealNumber} onChange={(e) => setSealNumber(e.target.value)} />
+          <Input value={sealNumber} disabled={readOnly} onChange={(e) => setSealNumber(e.target.value)} />
         </label>
         <label>
           {t("containers.details.taraWeight")}
           <Input
             value={taraWeight}
             inputMode="numeric"
+            disabled={readOnly}
             onChange={(e) => setTaraWeight(e.target.value)}
           />
         </label>
-        <Button type="submit" disabled={saving}>
-          {t("containers.details.save")}
-        </Button>
+        {!readOnly && (
+          <Button type="submit" disabled={saving}>
+            {t("containers.details.save")}
+          </Button>
+        )}
       </form>
     </Modal>
   );
