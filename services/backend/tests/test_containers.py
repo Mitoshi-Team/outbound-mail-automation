@@ -4,10 +4,36 @@
 «Реквизиты ёмкости»), сценарий SC-005, правило BR-003.
 """
 
+import asyncio
+
+import pytest
 from fastapi.testclient import TestClient
+
+from app.models import Shipment
 
 CONTAINER_KIND_BOX = "ящик"
 BOX_MAX_WEIGHT_G = 10_000  # BR-003: ящик/коробка — 10 кг
+
+
+@pytest.fixture(autouse=True)
+def seed_default_shipments(session_factory) -> None:
+    """BR-024 вычисляет категорию по реальному составу, а не по строке из запроса."""
+    async def _seed() -> None:
+        async with session_factory() as session:
+            session.add_all(
+                [
+                    Shipment(
+                        barcode=f"IN26111600000{number}",
+                        mail_kind="Письмо",
+                        category="Заказное",
+                        weight_g=1_000,
+                    )
+                    for number in (1, 2)
+                ]
+            )
+            await session.commit()
+
+    asyncio.run(_seed())
 
 
 def create_container(client: TestClient, max_weight_g: int | None = BOX_MAX_WEIGHT_G) -> int:
@@ -16,7 +42,6 @@ def create_container(client: TestClient, max_weight_g: int | None = BOX_MAX_WEIG
     res = client.post(
         "/api/containers",
         json={
-            "category": "заказная",
             "container_kind": CONTAINER_KIND_BOX,
             "content_kind": "С рег. отправлениями",
             "tara_model": "П-II-01",
@@ -244,7 +269,7 @@ def test_create_container_without_limit_gets_reference_limit(client: TestClient)
     for kind, limit in expected.items():
         res = client.post(
             "/api/containers",
-            json={"category": "заказная", "container_kind": kind, "max_weight_g": None},
+            json={"container_kind": kind, "max_weight_g": None},
         )
         assert res.status_code == 200, res.text
         assert res.json()["max_weight_g"] == limit, kind
@@ -254,7 +279,7 @@ def test_create_container_explicit_limit_wins_over_reference(client: TestClient)
     """Оператор может задать лимит явно — справочное значение не подставляется."""
     res = client.post(
         "/api/containers",
-        json={"category": "заказная", "container_kind": "ящик", "max_weight_g": 5_000},
+        json={"container_kind": "ящик", "max_weight_g": 5_000},
     )
     assert res.status_code == 200, res.text
     assert res.json()["max_weight_g"] == 5_000
@@ -265,14 +290,14 @@ def test_create_container_unknown_kind_without_limit_rejected(client: TestClient
     понятная 422, а не ёмкость без лимита."""
     res = client.post(
         "/api/containers",
-        json={"category": "заказная", "container_kind": "рюкзак", "max_weight_g": None},
+        json={"container_kind": "рюкзак", "max_weight_g": None},
     )
     assert res.status_code == 422
     assert "рюкзак" in res.json()["detail"]
 
     res = client.post(
         "/api/containers",
-        json={"category": "заказная", "container_kind": "рюкзак", "max_weight_g": 3_000},
+        json={"container_kind": "рюкзак", "max_weight_g": 3_000},
     )
     assert res.status_code == 200, res.text
     assert res.json()["max_weight_g"] == 3_000

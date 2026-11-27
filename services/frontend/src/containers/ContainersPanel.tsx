@@ -1,10 +1,16 @@
 import { useState } from "react";
 
-import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
+import {
+  CONTAINER_CONTENT_KIND_OPTIONS,
+  CONTAINER_KIND_OPTIONS as KIND_OPTIONS,
+  CONTAINER_KIND_RPO_GROUP,
+  CONTAINER_STATUS,
+} from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container, Shipment } from "../shared/types";
 import { useAppStore, type AttachSuccess } from "../store/useAppStore";
 import { Button, ContainerCard, Input, Modal, WarningBanner } from "../ui";
+import { attachmentMatrixReason } from "./compatibility";
 import {
   addShipmentToContainer,
   closeContainer,
@@ -16,12 +22,6 @@ import { ContainerDetailsModal, incompleteRequisitesMessage } from "./ContainerD
 import { defaultMaxWeightG } from "./kindLimits";
 import { parseWeightLimitG } from "./parseWeightLimit";
 import { suggestAlternativeContainer } from "./suggestAlternative";
-
-// Справочники категорий и видов тары (BR-003, BR-005). Проверки совместимости
-// при вложении НЕ реализованы: матрица BR-005/BR-006 не покрыта задачей —
-// вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).
-const CATEGORY_OPTIONS = ["заказная", "страховая", "EMS", "сборная", "простая"];
-const KIND_OPTIONS = ["мешок", "мешок М", "ящик", "коробка", "газетная пачка", "контейнер", "паллета"];
 
 // Демо-план направлений — синтетика (BR-014): направление выбирает оператор (BR-002),
 // ручной ввод запрещён (BR-018); реальный план направлений — change #12
@@ -79,8 +79,9 @@ export function ContainerActionsView({
 
   const alreadyInside =
     shipment != null && container.items.some((i) => i.barcode === shipment.barcode);
-  // Вложение блокируется по состоянию (дублирует проверки бэкенда, DoD issue #9):
-  // двойной учёт запрещён и в этой, и в любой другой ёмкости (решение issue #12)
+  const matrixReason = shipment ? attachmentMatrixReason(container, shipment) : null;
+  // Состояние и явные запреты BR-005/006 блокируют кнопку до запроса; полный
+  // расчёт категории нового состава остаётся на бэкенде (409 detail показывается).
   const disabledReason = !shipment
     ? t("containers.noShipment")
     : container.status !== CONTAINER_STATUS.OPEN
@@ -89,34 +90,42 @@ export function ContainerActionsView({
         ? t("containers.alreadyInside")
         : attached
           ? t("containers.attachedElsewhere")
-          : null;
+          : matrixReason;
   const closed = container.status !== CONTAINER_STATUS.OPEN;
+  const showMatrixReason = matrixReason !== null && disabledReason === matrixReason;
 
   return (
-    <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
-      <Button
-        type="button"
-        disabled={disabledReason !== null}
-        title={disabledReason ?? undefined}
-        onClick={onAdd}
-      >
-        {t("containers.addItem")}
-      </Button>
-      {alreadyInside && (
-        // Отправление в этой ёмкости — можно вернуть (изменение состава, спека
-        // containers: для закрытой ёмкости бэкенд сбросит «ярлык напечатан»)
-        <Button type="button" variant="secondary" onClick={onRemove}>
-          {t("containers.removeItem")}
+    <div>
+      <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <Button
+          type="button"
+          disabled={disabledReason !== null}
+          title={disabledReason ?? undefined}
+          onClick={onAdd}
+        >
+          {t("containers.addItem")}
         </Button>
-      )}
-      {!closed && (
-        <Button type="button" variant="secondary" onClick={onClose}>
-          {t("containers.close")}
+        {alreadyInside && (
+          // Отправление в этой ёмкости — можно вернуть (изменение состава, спека
+          // containers: для закрытой ёмкости бэкенд сбросит «ярлык напечатан»)
+          <Button type="button" variant="secondary" onClick={onRemove}>
+            {t("containers.removeItem")}
+          </Button>
+        )}
+        {!closed && (
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {t("containers.close")}
+          </Button>
+        )}
+        <Button type="button" variant="secondary" onClick={onDetails}>
+          {t("containers.details.action")}
         </Button>
+      </div>
+      {showMatrixReason && (
+        <div className="ui-container-card__items" role="note">
+          {matrixReason}
+        </div>
       )}
-      <Button type="button" variant="secondary" onClick={onDetails}>
-        {t("containers.details.action")}
-      </Button>
     </div>
   );
 }
@@ -137,8 +146,8 @@ export function ContainersPanel() {
     shipment != null &&
     containers.some((c) => c.items.some((i) => i.barcode === shipment.barcode));
 
-  const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
-  const [kind, setKind] = useState(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
+  const [contentKind, setContentKind] = useState<string>(CONTAINER_CONTENT_KIND_OPTIONS[0]);
+  const [kind, setKind] = useState<string>(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
   const [direction, setDirection] = useState(DIRECTION_OPTIONS[0]);
   const [taraModel, setTaraModel] = useState("");
   // Лимит предзаполнен справочным значением вида тары (BR-003): оператор видит
@@ -172,9 +181,9 @@ export function ContainersPanel() {
 
   const submitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Лимит передаём как введённую строку: нормализация и валидация — в createContainer (RS-011)
+    // Категория в запросе отсутствует: её определяет BR-024 на бэкенде.
     const ok = await createContainer({
-      category,
+      content_kind: contentKind,
       container_kind: kind,
       direction,
       ...(taraModel.trim() ? { tara_model: taraModel.trim() } : {}),
@@ -274,15 +283,18 @@ export function ContainersPanel() {
       <Modal open={createOpen} title={t("containers.create.open")} onClose={() => setCreateOpen(false)}>
         <form className="ui-form" onSubmit={(e) => void submitCreate(e)}>
           <label>
-            {t("containers.create.category")}
-            <select value={category} onChange={(e) => setCategory(e.target.value)}>
-              {CATEGORY_OPTIONS.map((o) => (
-                <option key={o} value={o}>
-                  {o}
+            {t("containers.create.contentKind")}
+            <select value={contentKind} onChange={(e) => setContentKind(e.target.value)}>
+              {CONTAINER_CONTENT_KIND_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
                 </option>
               ))}
             </select>
           </label>
+          <div className="ui-container-card__items">
+            {t("containers.create.categoryAuto")}
+          </div>
           <label>
             {t("containers.create.kind")}
             <select value={kind} onChange={(e) => changeKind(e.target.value)}>

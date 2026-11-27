@@ -16,9 +16,10 @@ logger = logging.getLogger(__name__)
 # масса тары — синтетика (BR-014). Направления — из демо-плана (BR-014, решение
 # 2026-11-26); лимиты — справочные по виду тары (BR-003). Группа РПО в сид
 # не входит: она создаётся действием «В группу РПО» (RS-012, инвариант БД).
-DEMO_CONTAINERS: tuple[dict[str, str | int], ...] = (
+DEMO_CONTAINERS: tuple[dict[str, str | int | None], ...] = (
     {
-        "category": "заказная",
+        # Регистрируемая пустая ёмкость: категория появится по составу (BR-024)
+        "category": None,
         "container_kind": "ящик",
         "direction": "Москва 101000",
         "content_kind": "С рег. отправлениями",
@@ -28,7 +29,7 @@ DEMO_CONTAINERS: tuple[dict[str, str | int], ...] = (
         "tara_weight_g": 900,
     },
     {
-        "category": "страховая",
+        "category": "простая",
         "container_kind": "мешок М",
         "direction": "Санкт-Петербург 190000",
         "content_kind": "Простая ёмкость",
@@ -38,10 +39,10 @@ DEMO_CONTAINERS: tuple[dict[str, str | int], ...] = (
         "tara_weight_g": 300,
     },
     {
-        "category": "сборная",
+        "category": "с порожней тарой",
         "container_kind": "паллета",
         "direction": "Казань 420000",
-        "content_kind": "С ТМЦ",
+        "content_kind": "С порожней тарой",
         "tara_model": "ПАЛ-1200",
         "tara_number": "00417733",
         "seal_number": "543212",
@@ -99,7 +100,7 @@ async def load_demo_containers_if_empty(session: AsyncSession) -> int:
 
     containers = [
         Container(
-            category=str(spec["category"]),
+            category=spec["category"],
             container_kind=str(spec["container_kind"]),
             direction=str(spec["direction"]),
             content_kind=str(spec["content_kind"]),

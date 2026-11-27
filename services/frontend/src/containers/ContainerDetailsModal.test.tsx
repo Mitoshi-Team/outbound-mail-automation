@@ -84,6 +84,21 @@ describe("ContainerDetailsModal — форма реквизитов (change #10)
     expect(html).toContain("вид вложения, модель тары");
   });
 
+  it("пустая категория отображается как автоматическая; доступен полный справочник BR-024", () => {
+    const html = renderToStaticMarkup(
+      <ContainerDetailsModal
+        container={containerFixture({ id: 6, category: null })}
+        warning={null}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(html).toContain("— авто по BR-024 —");
+    expect(html).toContain("страховая");
+    expect(html).toContain("с порожней тарой");
+    expect(html).toContain("со счетами и ДМ");
+  });
+
   it("регрессия ревью PR #19: закрытая ёмкость — режим просмотра, сохранения нет (RS-012)", () => {
     const html = renderToStaticMarkup(
       <ContainerDetailsModal

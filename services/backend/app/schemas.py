@@ -32,7 +32,8 @@ class ContainerOut(BaseModel):
     id: int
     barcode: str | None = None
     direction: str | None = None
-    category: str
+    # NULL: регистрируемая ёмкость ещё пуста; BR-024 определит категорию по составу
+    category: str | None = None
     container_kind: str
     # Вид вложения — реквизит ёмкости (спека containers); до закрытия может быть не задан
     content_kind: str | None = None

@@ -168,3 +168,43 @@ def test_migration_merges_duplicate_open_rpo_groups(tmp_path) -> None:
     asyncio.run(_check())
     asyncio.run(ensure_schema_columns(engine))  # повторный прогон — идемпотентен
     asyncio.run(engine.dispose())
+
+
+
+def test_migration_allows_null_category_and_preserves_rows(tmp_path) -> None:
+    """BR-024: старая NOT NULL категория становится nullable без потери данных."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'nullable.db'}")
+
+    async def _setup() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "CREATE TABLE containers ("
+                    "id INTEGER PRIMARY KEY, category VARCHAR(50) NOT NULL)"
+                )
+            )
+            await conn.execute(
+                text("INSERT INTO containers (id, category) VALUES (1, 'заказная')")
+            )
+
+    asyncio.run(_setup())
+    asyncio.run(ensure_schema_columns(engine))
+    asyncio.run(ensure_schema_columns(engine))  # повторный запуск не перестраивает таблицу
+
+    async def _check() -> None:
+        async with engine.begin() as conn:
+            def _category_nullable(sync_conn) -> bool:
+                columns = inspect(sync_conn).get_columns("containers")
+                return next(c["nullable"] for c in columns if c["name"] == "category")
+
+            assert await conn.run_sync(_category_nullable) is True
+            await conn.execute(
+                text("INSERT INTO containers (id, category) VALUES (2, NULL)")
+            )
+            rows = (
+                await conn.execute(text("SELECT id, category FROM containers ORDER BY id"))
+            ).all()
+            assert rows == [(1, "заказная"), (2, None)]
+
+    asyncio.run(_check())
+    asyncio.run(engine.dispose())

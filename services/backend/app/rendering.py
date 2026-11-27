@@ -67,7 +67,7 @@ def render_label_html(
     container_barcode: str | None,
     direction: str | None,
     kind: str,
-    category: str,
+    category: str | None,
     content_kind: str | None,
     gross_weight_g: int,
     marks: list[str],
@@ -85,7 +85,7 @@ def render_label_html(
     <div class="barcode">{escape(container_barcode or "—")}</div>
     <table>
       <tr><th>Направление</th><td>{escape(direction or DIRECTION_ABSENT)}</td></tr>
-      <tr><th>Вид вложения</th><td>{escape(content_kind or category)}</td></tr>
+      <tr><th>Вид вложения</th><td>{escape(content_kind or category or "—")}</td></tr>
       <tr><th>Вид ёмкости</th><td>{escape(kind)}</td></tr>
       <tr><th>Вес брутто, г</th><td>{gross_weight_g}</td></tr>
       <tr><th>Отметки</th><td>{marks_html}</td></tr>
