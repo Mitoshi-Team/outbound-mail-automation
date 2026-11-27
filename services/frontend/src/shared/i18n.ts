@@ -17,7 +17,10 @@ const ru = {
   "shell.health.retry": "Повторить проверку",
   "shell.errorBoundary": "Ошибка интерфейса — работа остановлена",
   "shell.errorBoundary.retry": "Продолжить работу",
+  "shell.syntheticNotice": "Данные вымышленные.",
 
+  "registration.label.title": "Этикетка отправления",
+  "registration.label.scan": "Считать этикетку отправления",
   "registration.notFound": "не найдено",
   "registration.barcode.empty": "Введите штриховой идентификатор отправления",
   "registration.barcode.formats": "{domestic} цифр для внутреннего отправления или {s10} символов S10 (например, RR123456785RU)",

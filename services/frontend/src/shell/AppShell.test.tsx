@@ -133,10 +133,12 @@ describe("AppShellView — шаги маршрута и баннер недос�
     expect(html).toContain('role="alert"');
   });
 
-  it("дисклеймер о вымышленных данных — очень узкий футер внизу (issue #12)", () => {
+  it("SC-001, BR-014: экран использует нейтральные подписи и явно помечает вымышленные данные", () => {
     const html = renderShell({});
 
-    expect(html).toContain("Все данные в системе вымышленные");
+    expect(html).toContain("Данные вымышленные.");
     expect(html).toContain("shell-disclaimer");
+    expect(html).toContain("Этикетка отправления");
+    expect(html).not.toMatch(/демо/iu);
   });
 });
