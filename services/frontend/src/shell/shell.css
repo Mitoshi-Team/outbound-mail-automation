@@ -52,12 +52,25 @@
   color: #fff;
 }
 
-/* Очень узкий футер с дисклеймером внизу страницы (issue #12) */
-.shell-disclaimer {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-1) 0;
+/* Каркас страницы: контент растягивается, футер притянут к низу экрана (issue #12) */
+.shell-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Полноширинный узкий футер с дисклеймером: фон выделен, прижат к низу */
+.shell-footer {
+  margin-top: auto;
+  background: var(--color-bg-deep);
   border-top: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-3);
+}
+
+.shell-disclaimer {
+  margin: 0;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 1.4;
+  text-align: center;
 }

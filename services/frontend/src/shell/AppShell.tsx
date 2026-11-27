@@ -56,7 +56,8 @@ export function AppShellView({
   onRetryConnection,
 }: AppShellViewProps) {
   return (
-    <main style={{ maxWidth: 900, margin: "24px auto", padding: "0 16px" }}>
+    <div className="shell-page">
+      <main style={{ maxWidth: 900, margin: "24px auto", padding: "0 16px", width: "100%" }}>
       <PageHeader title="Обработка исходящей почты - Панель оператора" />
 
       {backendState === "down" && (
@@ -105,12 +106,15 @@ export function AppShellView({
         Статусы конвейера: {SHIPMENT_STATUS.FOUND} → {SHIPMENT_STATUS.ATTACHED} →{" "}
         {SHIPMENT_STATUS.DOCS_READY}.
       </footer>
+      </main>
 
-      {/* Очень узкий футер: дисклеймер о вымышленных данных (issue #12) */}
-      <p className="shell-disclaimer">
-        Все данные в системе вымышленные (сгенерированы для хакатона).
-      </p>
-    </main>
+      {/* Узкий футер, притянутый к низу экрана: фон выделен (issue #12) */}
+      <footer className="shell-footer">
+        <p className="shell-disclaimer">
+          Все данные в системе вымышленные (сгенерированы для хакатона).
+        </p>
+      </footer>
+    </div>
   );
 }
 

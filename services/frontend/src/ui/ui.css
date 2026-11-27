@@ -411,12 +411,17 @@ body {
 
 .panel-heading__add {
   flex: none;
-  width: 34px;
+  /* Плюс строго по центру: флекс-центрирование, а не текстовая базовая линия */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
   padding: 0;
-  font-size: 20px;
-  font-weight: 500;
+  font-size: 22px;
+  font-weight: 400;
   line-height: 1;
-  border-radius: var(--radius);
+  border-radius: var(--space-2);
 }
 
 /* --- Layout рабочего места --- */
