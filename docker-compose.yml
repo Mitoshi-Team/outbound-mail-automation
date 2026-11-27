@@ -7,9 +7,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-outbound}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      # наружу открываем только на localhost — учётные данные демо; изнутри compose сервисы ходят на db:5432
-      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    # Порт БД наружу не публикуется: локальный PostgreSQL на dev-машинах занимает
+    # 5432 и `docker compose up` падал на бинде (issue #12, DoD «поднимается с нуля»).
+    # Сервисы ходят на db:5432 внутри сети compose; осмотр БД с хоста:
+    # docker compose exec db psql -U postgres -d outbound
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-outbound}"]
       interval: 3s
