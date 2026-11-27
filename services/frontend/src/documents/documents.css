@@ -1,0 +1,47 @@
+/* Панель документов (способность 3): сетка карточек документов, действия —
+   отдельной строкой под заголовком карточки. Токены — из ui/tokens.css. */
+
+.documents-panel h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-base);
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+/* Сетка карточек: самоукладывающиеся колонки без магических значений */
+.documents-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-3);
+}
+
+.document-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: var(--space-4);
+}
+
+.document-card__title {
+  font-weight: 600;
+}
+
+.document-card__note {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+/* Действия документа — отдельная строка снизу карточки (не «после текста») */
+.document-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}

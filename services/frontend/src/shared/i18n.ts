@@ -90,6 +90,8 @@ const ru = {
   "documents.empty": "Закрытых ёмкостей нет — печать ярлыков доступна после закрытия ёмкости.",
   "documents.printLabel": "Печать ярлыка",
   "documents.reprintLabel": "Повторная печать ярлыка",
+  "documents.labelPrinted": "ярлык напечатан",
+  "documents.labelNotPrinted": "ярлык не напечатан",
   "documents.noDirection": "направление не указано",
   "documents.printInvoice": "Накладная ф.23а (вся исходящая почта)",
   "documents.labelPreviewTitle": "Ярлык ёмкости — PDF-превью",
