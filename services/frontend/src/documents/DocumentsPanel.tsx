@@ -125,21 +125,22 @@ export function DocumentsView({
         title={preview?.title ?? ""}
         onClose={onClosePreview}
       >
-        <iframe
-          ref={frameRef}
-          title={preview?.title ?? ""}
-          srcDoc={preview?.html ?? ""}
-          width="100%"
-          height="420"
-        />
-        <p>
+        <div className="ui-doc-preview">
+          <iframe
+            ref={frameRef}
+            title={preview?.title ?? ""}
+            className="ui-doc-preview__frame"
+            srcDoc={preview?.html ?? ""}
+          />
+        </div>
+        <div className="ui-modal__footer">
           <Button type="button" onClick={printPreview}>
             {t("documents.print")}
-          </Button>{" "}
+          </Button>
           <Button type="button" variant="secondary" onClick={onClosePreview}>
             {t("documents.closePreview")}
           </Button>
-        </p>
+        </div>
       </Modal>
     </section>
   );

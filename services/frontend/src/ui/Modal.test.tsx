@@ -17,6 +17,8 @@ describe("Modal — крестик закрытия (issue #12)", () => {
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-label="Закрыть"');
     expect(html).toContain("ui-modal__close");
+    expect(html).toContain("ui-modal__header");
+    expect(html).toContain("ui-modal__body");
     expect(html).toContain("Реквизиты ёмкости");
     expect(html).toContain("содержимое");
   });

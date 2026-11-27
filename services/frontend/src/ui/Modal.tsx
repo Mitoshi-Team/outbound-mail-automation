@@ -23,6 +23,11 @@ export function ModalCloseIcon() {
   );
 }
 
+/**
+ * Модальное окно: шапка (заголовок + крестик справа сверху), контент с
+ * отступами. Кнопки модалка не навязывает — их раскладывает слот
+ * `.ui-modal__footer` внутри children (см. панель документов).
+ */
 export function Modal({ open, title, onClose, children }: Props) {
   if (!open) return null;
 
@@ -35,16 +40,18 @@ export function Modal({ open, title, onClose, children }: Props) {
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          className="ui-modal__close"
-          aria-label={t("ui.modal.close")}
-          onClick={onClose}
-        >
-          <ModalCloseIcon />
-        </button>
-        <h2 className="ui-card__title">{title}</h2>
-        {children}
+        <header className="ui-modal__header">
+          <h2 className="ui-modal__title">{title}</h2>
+          <button
+            type="button"
+            className="ui-modal__close"
+            aria-label={t("ui.modal.close")}
+            onClick={onClose}
+          >
+            <ModalCloseIcon />
+          </button>
+        </header>
+        <div className="ui-modal__body">{children}</div>
       </div>
     </div>
   );
