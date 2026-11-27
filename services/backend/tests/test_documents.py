@@ -215,6 +215,10 @@ def test_invoice_shows_only_quantities(client: TestClient, session_factory) -> N
     close_container(client, box1)
     close_container(client, box2)
     close_container(client, bag)
+    # BR-029: закрытие само по себе не включает ёмкость в ф.23а — печатаем ярлыки.
+    for container_id in (box1, box2, bag):
+        printed = client.post(f"/api/documents/containers/{container_id}/label")
+        assert printed.status_code == 200, printed.text
     container_barcodes = {
         c["barcode"] for c in client.get("/api/containers").json()["containers"]
     }

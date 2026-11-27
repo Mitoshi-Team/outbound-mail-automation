@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.models import Shipment
-from app.reference import derive_container_category
+from app.reference import PHYSICAL_MAX_WEIGHT_G, derive_container_category
 
 REGISTERED = "С рег. отправлениями"
 
@@ -470,6 +470,106 @@ def test_return_from_closed_container_reopens_incompatible_remainder(
     assert body["status"] == "open"
     assert body["category"] is None
     assert body["label_printed"] is False
+
+
+def test_return_requiring_rpo_reopen_conflicts_with_new_open_group(
+    client: TestClient, session_factory
+) -> None:
+    """Scenario: Удаление отправления из закрытой ёмкости — одна открытая группа РПО.
+
+    Регрессия ревью PR #27: если несовместимый остаток требует переоткрытия
+    прежней группы, а оператор уже создал новую, возврат даёт понятный 409
+    без изменения состояния вместо нарушения уникального индекса и HTTP 500.
+    """
+    oversize = PHYSICAL_MAX_WEIGHT_G + 1
+    shipments = {
+        "IN261116000101": ("Письмо", "Заказное"),
+        "IN261116000102": ("Письмо 1 класса", "Заказное"),
+        "IN261116000103": ("Письмо", "С объявленной ценностью"),
+    }
+    for barcode, (mail_kind, category) in shipments.items():
+        seed_shipment(
+            session_factory,
+            barcode,
+            mail_kind=mail_kind,
+            category=category,
+            weight_g=oversize,
+        )
+    previous = client.post("/api/containers/rpo-group")
+    assert previous.status_code == 200, previous.text
+    previous_id = previous.json()["id"]
+    for barcode in shipments:
+        accepted = add_item(client, previous_id, barcode, oversize)
+        assert accepted.status_code == 200, accepted.text
+    assert client.post(f"/api/containers/{previous_id}/close").status_code == 200
+    current = client.post("/api/containers/rpo-group")
+    assert current.status_code == 200, current.text
+    current_id = current.json()["id"]
+    assert current_id != previous_id
+    before = client.get(f"/api/containers/{previous_id}").json()
+
+    rejected = client.delete(f"/api/containers/{previous_id}/items/IN261116000102")
+
+    assert rejected.status_code == 409, rejected.text
+    assert f"№{current_id}" in rejected.json()["detail"]
+    assert "Сначала закройте" in rejected.json()["detail"]
+    assert client.get(f"/api/containers/{previous_id}").json() == before
+    assert client.get(f"/api/containers/{current_id}").json()["status"] == "open"
+
+    # После устранения конфликта тот же возврат разрешён: прежняя группа открывается.
+    assert client.post(f"/api/containers/{current_id}/close").status_code == 200
+    returned = client.delete(f"/api/containers/{previous_id}/items/IN261116000102")
+    assert returned.status_code == 200, returned.text
+    after = client.get(f"/api/containers/{previous_id}").json()
+    assert after["status"] == "open"
+    assert after["category"] is None
+    assert after["weight_g"] == oversize * 2
+    assert {item["barcode"] for item in after["items"]} == {
+        "IN261116000101",
+        "IN261116000103",
+    }
+
+
+def test_invoice_excludes_reopened_draft_and_keeps_open_rpo_group(
+    client: TestClient, session_factory
+) -> None:
+    """Scenario: Черновик ёмкости не попадает в накладную; группа РПО остаётся.
+
+    Регрессия ревью PR #27: после возврата паллета переоткрывается и теряет
+    ярлык. По BR-029 из ф.23а исключаются и она, и её вложения; открытая группа
+    РПО со своим составом продолжает учитываться.
+    """
+    pallet = seed_pallet_with_removable_first_class(client, session_factory)
+    oversize = PHYSICAL_MAX_WEIGHT_G + 1
+    seed_shipment(
+        session_factory,
+        "IN261116000104",
+        category="Заказное",
+        weight_g=oversize,
+    )
+    group = client.post("/api/containers/rpo-group")
+    assert group.status_code == 200, group.text
+    accepted = add_item(client, group.json()["id"], "IN261116000104", oversize)
+    assert accepted.status_code == 200, accepted.text
+    printed = client.post(f"/api/documents/containers/{pallet['id']}/label")
+    assert printed.status_code == 200, printed.text
+    assert client.post(f"/api/containers/{pallet['id']}/close").status_code == 200
+
+    returned = client.delete(f"/api/containers/{pallet['id']}/items/IN261116000002")
+    assert returned.status_code == 200, returned.text
+    reopened = client.get(f"/api/containers/{pallet['id']}").json()
+    assert reopened["status"] == "open"
+    assert reopened["label_printed"] is False
+
+    response = client.get("/api/documents/outgoing-invoice")
+
+    assert response.status_code == 200, response.text
+    html = response.text
+    assert "<td>паллета</td>" not in html
+    assert "<td>открыто идущие РПО</td><td>1</td>" in html
+    assert "<td>Письмо</td><td>1</td>" in html
+    assert "<b>Всего ёмкостей</b></th><th>1</th>" in html
+    assert "<b>Всего отправлений</b></th><th>1</th>" in html
 
 
 def test_unknown_shipment_cannot_be_attached(client: TestClient) -> None:

@@ -230,11 +230,38 @@ async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_ses
 
 @router.get("/outgoing-invoice", response_class=HTMLResponse)
 async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTMLResponse:
-    """Накладная ф.23а на всю исходящую почту — только количества (BR-010, SC-001 шаг 8)."""
+    """Накладная ф.23а на сформированную почту — только количества (BR-010/029)."""
+    # BR-029: физическая ёмкость сформирована, когда напечатан её ярлык;
+    # открытие и сброс ярлыка после возврата исключают её из накладной. Группы
+    # РПО не имеют ярлыков и учитываются всегда, включая открытые.
     containers = (
-        (await session.execute(select(Container).order_by(Container.id))).scalars().all()
+        (
+            await session.execute(
+                select(Container)
+                .where(
+                    Container.label_printed.is_(True)
+                    | (Container.container_kind == RPO_GROUP_KIND)
+                )
+                .order_by(Container.id)
+            )
+        )
+        .scalars()
+        .all()
     )
-    items = (await session.execute(select(ContainerItem))).scalars().all()
+    container_ids = [container.id for container in containers]
+    if container_ids:
+        # Вложения черновиков не должны оставаться в количествах отправлений.
+        items = (
+            (
+                await session.execute(
+                    select(ContainerItem).where(ContainerItem.container_id.in_(container_ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+    else:
+        items = []
     barcodes = [i.shipment_barcode for i in items]
     kind_by_barcode: dict[str, str] = {}
     if barcodes:

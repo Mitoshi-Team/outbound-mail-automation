@@ -219,6 +219,21 @@ async def _open_rpo_group(session: AsyncSession) -> Container | None:
     )
 
 
+def _rpo_reopen_conflict(open_group_id: int | None = None) -> HTTPException:
+    """Понятный отказ вместо нарушения uq_one_open_rpo_group при возврате."""
+    if open_group_id is None:
+        detail = (
+            "Не удалось переоткрыть прежнюю группу РПО из-за параллельного "
+            "изменения. Повторите возврат"
+        )
+    else:
+        detail = (
+            f"Возврат отклонён: уже открыта группа РПО №{open_group_id}. "
+            "Сначала закройте её, затем повторите возврат"
+        )
+    return HTTPException(status_code=409, detail=detail)
+
+
 async def _container_items(container_id: int, session: AsyncSession) -> list[ContainerItem]:
     return list(
         (
@@ -573,12 +588,12 @@ async def remove_item(
             detail=f"Отправление {barcode} не найдено в ёмкости №{container_id}",
         )
 
-    container.weight_g -= item.weight_g
-    was_printed = container.label_printed
-    await session.delete(item)
-    await session.flush()
-    remaining_items = await _container_items(container_id, session)
+    # Сначала вычисляем итог без удаляемого отправления: любой отказ должен
+    # оставить состав, вес, реквизиты и статус прежними (атомарность RT-008).
+    items = await _container_items(container_id, session)
+    remaining_items = [candidate for candidate in items if candidate.shipment_barcode != barcode]
     remaining_shipments = await _shipments_for_items(remaining_items, session)
+    new_weight = container.weight_g - item.weight_g
     new_category = derive_container_category(
         container.content_kind, container.container_kind, remaining_shipments
     )
@@ -587,20 +602,46 @@ async def remove_item(
         container_kind=container.container_kind,
         shipments=remaining_shipments,
     )
-    if container.status == "closed" and remaining_items and (
-        rejection is not None or new_category is None
-    ):
+    reopen_required = bool(
+        container.status == "closed"
+        and remaining_items
+        and (rejection is not None or new_category is None)
+    )
+    if reopen_required and container.container_kind == RPO_GROUP_KIND:
+        # Нельзя переоткрыть прежнюю группу, пока существует новая открытая:
+        # иначе частичный уникальный индекс uq_one_open_rpo_group вернёт 500.
+        open_group = await _open_rpo_group(session)
+        if open_group is not None and open_group.id != container_id:
+            raise _rpo_reopen_conflict(open_group.id)
+
+    was_printed = container.label_printed
+    await session.delete(item)
+    container.weight_g = new_weight
+    if reopen_required:
         # Возврат разрешён как способ исправить состав, но несовместимый остаток
         # нельзя оставлять в документах: потребуется повторное закрытие после правок.
         container.status = "open"
     container.category = new_category
     # Состав изменился после печати — ярлык подлежит повторной печати (спека)
     container.label_printed = False
-    await session.commit()
+    # Сохраняем признак до rollback: после него ORM может инвалидировать атрибуты.
+    is_rpo_group = container.container_kind == RPO_GROUP_KIND
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Между предпроверкой и commit могла появиться другая открытая группа.
+        # Откатываем весь возврат и объясняем оператору следующий шаг, не 500.
+        await session.rollback()
+        if reopen_required and is_rpo_group:
+            open_group = await _open_rpo_group(session)
+            raise _rpo_reopen_conflict(
+                open_group.id if open_group is not None else None
+            ) from None
+        raise
     return {
         "status": "убрано",
         "container_id": container_id,
-        "weight_g": container.weight_g,
+        "weight_g": new_weight,
         # Флаг сбрасывается и для открытой ёмкости — состав другой, старая печать недействительна
         "label_reprint_required": was_printed,
     }
