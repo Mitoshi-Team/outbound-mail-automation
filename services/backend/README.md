@@ -22,26 +22,27 @@ REST API для обработки исходящей почты: данные �
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@db:5432/outbound` | Подключение к PostgreSQL (дефолт рассчитан на docker compose, где БД — хост `db`) |
-| `TEST_DB_CSV` | `/data/test-db.csv` | Путь к `reference/test-db-outgoing-shipments.csv` (в compose монтируется внутрь) |
+| `TEST_DB_CSV` | `/data/test-db.csv` | Путь к CSV для заполнения пустой БД. Compose использует `reference/demo-db-outgoing-shipments.csv` и монтирует его как `/data/demo-db.csv`. |
 
 ## Локальный запуск
 
-Полностью в Docker поднимается из корня репозитория (`docker compose up`, см. корневой README). Для разработки с горячими правками:
+Полностью в Docker поднимается из корня репозитория (`docker compose up`, см. корневой README). Для разработки с горячими правками создайте отдельную пустую демо-БД; старую не сбрасывайте. Пример с настройками Compose по умолчанию:
 
 ```bash
 # 1. PostgreSQL: либо из корня репозитория, либо любым способом
 docker compose up -d db        # из корня репозитория; увидит БД на localhost:5432
+docker compose exec db createdb -U postgres outbound_mask25
 
 # 2. Зависимости и запуск
 cd services/backend
 uv sync
-export DATABASE_URL="postgresql+asyncpg://postgres:postgres@localhost:5432/outbound"
-export TEST_DB_CSV="/абсолютный/путь/до/reference/test-db-outgoing-shipments.csv"
+export DATABASE_URL="postgresql+asyncpg://postgres:postgres@localhost:5432/outbound_mask25"
+export TEST_DB_CSV="/абсолютный/путь/до/reference/demo-db-outgoing-shipments.csv"
 uv run uvicorn app.main:app --reload
 ```
 
 - API: http://localhost:8000 , Swagger: http://localhost:8000/docs
-- Без `TEST_DB_CSV` сервис заработает, но тестовые отправления не загрузятся (в лог будет warning).
+- Без доступного `TEST_DB_CSV` сервис заработает, но новые демо-отправления не загрузятся. Полный исходный CSV содержит прежние ШИ и не подходит для проверки новых демо-этикеток.
 
 ## Тесты
 
