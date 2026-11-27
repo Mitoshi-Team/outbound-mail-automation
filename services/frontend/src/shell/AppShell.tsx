@@ -56,7 +56,7 @@ export function AppShellView({
   onRetryConnection,
 }: AppShellViewProps) {
   return (
-    <main style={{ maxWidth: 900, margin: "16px auto", padding: "0 12px" }}>
+    <main style={{ maxWidth: 900, margin: "24px auto", padding: "0 16px" }}>
       <PageHeader
         title="Исходящая почта — рабочее место оператора"
         notice="Все данные в системе вымышленные (сгенерированы для хакатона)."

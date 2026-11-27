@@ -1,3 +1,7 @@
+# Имя проекта compose: контейнеры/образы/сеть/volume называются mail-*,
+# а не по имени каталога (issue #12: переименование ресурсов докера)
+name: mail
+
 services:
   db:
     image: postgres:17-alpine
@@ -21,9 +25,11 @@ services:
     build: services/backend
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-outbound}
-      TEST_DB_CSV: /data/test-db.csv
+      # Демо-стенд: маленький датасет (10 строк) вместо полного тестового —
+      # свежий volume БД всегда заполняется демо-данными (issue #12)
+      TEST_DB_CSV: /data/demo-db.csv
     volumes:
-      - ./reference/test-db-outgoing-shipments.csv:/data/test-db.csv:ro
+      - ./reference/demo-db-outgoing-shipments.csv:/data/demo-db.csv:ro
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
