@@ -47,6 +47,12 @@ async def test_demo_containers_seeded_in_empty_db(session_factory) -> None:
         assert container.direction == spec["direction"]
         assert container.barcode == generate_container_barcode(container.id)
         assert container.max_weight_g == KIND_MAX_WEIGHT_G[spec["container_kind"]]
+        # Все реквизиты заполнены (правка инженера: нет пустых «модель и прочее»)
+        assert container.content_kind == spec["content_kind"]
+        assert container.tara_model == spec["tara_model"]
+        assert container.tara_number == spec["tara_number"]
+        assert container.seal_number == spec["seal_number"]
+        assert container.tara_weight_g == spec["tara_weight_g"]
         # Вложения в сид не входят: оператор вкладывает сам (SC-001)
         items = await session.scalar(select(func.count()).select_from(ContainerItem))
         assert items == 0

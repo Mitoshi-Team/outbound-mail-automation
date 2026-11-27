@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { Container, Shipment } from "../shared/types";
-import { ContainerActionsView } from "./ContainersPanel";
+import { ContainersPanel, ContainerActionsView } from "./ContainersPanel";
 
 // Замечание ревью PR #19 (RS-012 в UI): действия панели следуют фактическому
 // состоянию ёмкости — закрытая не предлагает повторное закрытие, у группы РПО
@@ -82,5 +82,15 @@ describe("ContainerActionsView — действия по состоянию ём
     const html = renderActions(containerFixture({ id: 4 }), null);
 
     expect(html).toContain("Сначала отсканируйте отправление");
+  });
+});
+
+describe("ContainersPanel — создание ёмкости в модалке (issue #12)", () => {
+  it("по умолчанию на странице только список и кнопка «+», формы нет", () => {
+    const html = renderToStaticMarkup(<ContainersPanel />);
+
+    // Кнопка «+» с aria-label есть, сама форма создания скрыта в модалке
+    expect(html).toContain('aria-label="Новая ёмкость"');
+    expect(html).not.toContain("Лимит массы");
   });
 });

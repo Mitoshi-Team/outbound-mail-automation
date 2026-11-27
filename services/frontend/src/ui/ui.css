@@ -396,6 +396,29 @@ body {
   background: #fff;
 }
 
+/* --- Заголовок панели с кнопкой действия («+» — новая ёмкость, issue #12) --- */
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.panel-heading h2 {
+  margin: 0;
+}
+
+.panel-heading__add {
+  flex: none;
+  width: 34px;
+  padding: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  border-radius: var(--radius);
+}
+
 /* --- Layout рабочего места --- */
 .ui-layout {
   display: grid;

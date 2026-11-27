@@ -57,10 +57,7 @@ export function AppShellView({
 }: AppShellViewProps) {
   return (
     <main style={{ maxWidth: 900, margin: "24px auto", padding: "0 16px" }}>
-      <PageHeader
-        title="Исходящая почта — рабочее место оператора"
-        notice="Все данные в системе вымышленные (сгенерированы для хакатона)."
-      />
+      <PageHeader title="Обработка исходящей почты - Панель оператора" />
 
       {backendState === "down" && (
         <WarningBanner tone="error">
@@ -108,6 +105,11 @@ export function AppShellView({
         Статусы конвейера: {SHIPMENT_STATUS.FOUND} → {SHIPMENT_STATUS.ATTACHED} →{" "}
         {SHIPMENT_STATUS.DOCS_READY}.
       </footer>
+
+      {/* Очень узкий футер: дисклеймер о вымышленных данных (issue #12) */}
+      <p className="shell-disclaimer">
+        Все данные в системе вымышленные (сгенерированы для хакатона).
+      </p>
     </main>
   );
 }

@@ -132,4 +132,11 @@ describe("AppShellView — шаги маршрута и баннер недос�
     expect(html).toContain("Повторить проверку");
     expect(html).toContain('role="alert"');
   });
+
+  it("дисклеймер о вымышленных данных — очень узкий футер внизу (issue #12)", () => {
+    const html = renderShell({});
+
+    expect(html).toContain("Все данные в системе вымышленные");
+    expect(html).toContain("shell-disclaimer");
+  });
 });

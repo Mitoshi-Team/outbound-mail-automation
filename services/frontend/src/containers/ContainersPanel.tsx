@@ -4,7 +4,7 @@ import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants"
 import { t } from "../shared/i18n";
 import type { Container, Shipment } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
-import { Button, Card, ContainerCard, Input, WarningBanner } from "../ui";
+import { Button, ContainerCard, Input, Modal, WarningBanner } from "../ui";
 import {
   addShipmentToContainer,
   closeContainer,
@@ -114,6 +114,8 @@ export function ContainersPanel() {
   // Реквизиты (change #10): открытая модалка + предупреждение о недостающих полях
   const [detailsFor, setDetailsFor] = useState<number | null>(null);
   const [detailsWarning, setDetailsWarning] = useState<string | null>(null);
+  // Создание ёмкости — в модалке по кнопке «+» (issue #12: на странице только список)
+  const [createOpen, setCreateOpen] = useState(false);
 
   /** Смена вида тары: лимит обновляем на справочный, только если оператор
    * не ввёл своё значение (поле пустое или ещё равно справочному прошлого вида). */
@@ -146,6 +148,7 @@ export function ContainersPanel() {
     if (ok) {
       setTaraModel("");
       setMaxWeight(String(defaultMaxWeightG(kind) ?? ""));
+      setCreateOpen(false);
     }
   };
 
@@ -169,7 +172,19 @@ export function ContainersPanel() {
 
   return (
     <aside>
-      <h2>{t("containers.panelTitle")}</h2>
+      <div className="panel-heading">
+        <h2>{t("containers.panelTitle")}</h2>
+        {/* Создание ёмкости — модалка по «+» (issue #12): на странице только список */}
+        <Button
+          type="button"
+          className="panel-heading__add"
+          aria-label={t("containers.create.open")}
+          title={t("containers.create.open")}
+          onClick={() => setCreateOpen(true)}
+        >
+          +
+        </Button>
+      </div>
 
       {oversizeFree && (
         <WarningBanner tone="warning">
@@ -215,7 +230,7 @@ export function ContainersPanel() {
         />
       ))}
 
-      <Card title={t("containers.createTitle")}>
+      <Modal open={createOpen} title={t("containers.create.open")} onClose={() => setCreateOpen(false)}>
         <form className="ui-form" onSubmit={(e) => void submitCreate(e)}>
           <label>
             {t("containers.create.category")}
@@ -260,9 +275,14 @@ export function ContainersPanel() {
               onChange={(e) => setMaxWeight(e.target.value)}
             />
           </label>
-          <Button type="submit">{t("containers.create.submit")}</Button>
+          <div className="ui-modal__footer">
+            <Button type="submit">{t("containers.create.submit")}</Button>
+            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
+              {t("containers.create.cancel")}
+            </Button>
+          </div>
         </form>
-      </Card>
+      </Modal>
 
       {detailsContainer && (
         <ContainerDetailsModal

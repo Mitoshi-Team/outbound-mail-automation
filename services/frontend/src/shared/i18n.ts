@@ -60,6 +60,8 @@ const ru = {
   "containers.loadError": "Не удалось получить ёмкости",
   "containers.create.direction": "Направление (план направлений, BR-018)",
   "containers.direction.unset": "— не указано —",
+  "containers.create.open": "Новая ёмкость",
+  "containers.create.cancel": "Отмена",
 
   // Реквизиты ёмкости (change #10)
   "containers.details.title": "Реквизиты ёмкости",

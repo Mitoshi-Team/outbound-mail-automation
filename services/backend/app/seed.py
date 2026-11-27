@@ -11,24 +11,41 @@ from app.routers.containers import generate_container_barcode
 logger = logging.getLogger(__name__)
 
 # Демо-ёмкости свежей БД (issue #12, DoD): открытые, без вложений — оператор
-# сразу видит цели для вложения. Направления — из демо-плана (BR-014, решение
+# сразу видит цели для вложения. Все реквизиты заполнены (нет пустых «модель
+# и прочее»): вид вложения — из справочника СИП, модель/номер тары, пломба и
+# масса тары — синтетика (BR-014). Направления — из демо-плана (BR-014, решение
 # 2026-11-26); лимиты — справочные по виду тары (BR-003). Группа РПО в сид
 # не входит: она создаётся действием «В группу РПО» (RS-012, инвариант БД).
-DEMO_CONTAINERS: tuple[dict[str, str], ...] = (
+DEMO_CONTAINERS: tuple[dict[str, str | int], ...] = (
     {
         "category": "заказная",
         "container_kind": "ящик",
         "direction": "Москва 101000",
+        "content_kind": "С рег. отправлениями",
+        "tara_model": "П-II-01",
+        "tara_number": "00417731",
+        "seal_number": "543210",
+        "tara_weight_g": 900,
     },
     {
         "category": "страховая",
         "container_kind": "мешок М",
         "direction": "Санкт-Петербург 190000",
+        "content_kind": "Простая ёмкость",
+        "tara_model": "ММ-СИП-02",
+        "tara_number": "00417732",
+        "seal_number": "543211",
+        "tara_weight_g": 300,
     },
     {
         "category": "сборная",
         "container_kind": "паллета",
         "direction": "Казань 420000",
+        "content_kind": "С ТМЦ",
+        "tara_model": "ПАЛ-1200",
+        "tara_number": "00417733",
+        "seal_number": "543212",
+        "tara_weight_g": 25_000,
     },
 )
 
@@ -82,10 +99,17 @@ async def load_demo_containers_if_empty(session: AsyncSession) -> int:
 
     containers = [
         Container(
-            category=spec["category"],
-            container_kind=spec["container_kind"],
-            direction=spec["direction"],
-            max_weight_g=KIND_MAX_WEIGHT_G[spec["container_kind"]],
+            category=str(spec["category"]),
+            container_kind=str(spec["container_kind"]),
+            direction=str(spec["direction"]),
+            content_kind=str(spec["content_kind"]),
+            tara_model=str(spec["tara_model"]),
+            tara_number=str(spec["tara_number"]),
+            seal_number=str(spec["seal_number"]),
+            # Масса тары — реквизит; брутто weight_g = тара + вложения (BR-015),
+            # вложений в сиде нет — брутто 0, ярлык посчитает по таре
+            tara_weight_g=int(spec["tara_weight_g"]),
+            max_weight_g=KIND_MAX_WEIGHT_G[str(spec["container_kind"])],
             status="open",
         )
         for spec in DEMO_CONTAINERS
