@@ -70,7 +70,7 @@ export function Registration() {
           </Button>
         )}
       </div>}
-      {notFound && manualOpen && <ManualShipmentForm barcode={barcode.trim()} />}
+      {notFound && manualOpen && <ManualShipmentForm barcode={barcode.trim().toUpperCase()} />}
       {shipment && pipelineStatus && <ShipmentCard shipment={shipment} status={pipelineStatus} />}
     </section>
   );

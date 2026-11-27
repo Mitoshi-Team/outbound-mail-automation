@@ -108,6 +108,8 @@ def test_label_contains_all_required_fields(client: TestClient, session_factory)
     assert "7000" in html  # вес брутто (тара + вложения)
     assert "С рег. отправлениями" in html  # вид вложения — реквизит ёмкости (BR-015)
     assert "1-й класс" in html  # отметка по составу (BR-009)
+    assert "Данные вымышленные" in html  # BR-014: пометка сохраняется и при записи экрана
+    assert "демо" not in html.casefold()
     assert WATERMARK_TEXT not in html  # первичная печать — без водяного знака
 
 

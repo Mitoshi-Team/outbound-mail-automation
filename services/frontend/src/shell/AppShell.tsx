@@ -111,7 +111,7 @@ export function AppShellView({
       {/* Узкий футер, притянутый к низу экрана: фон выделен (issue #12) */}
       <footer className="shell-footer">
         <p className="shell-disclaimer">
-          Все данные в системе вымышленные (сгенерированы для хакатона).
+          {t("shell.syntheticNotice")}
         </p>
       </footer>
     </div>
