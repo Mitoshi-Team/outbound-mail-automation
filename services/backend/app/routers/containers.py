@@ -16,6 +16,7 @@ from app.reference import (
     attachment_rejection,
     canonical_category,
     category_form_allowed,
+    composition_rejection,
     derive_container_category,
     is_oversize_weight_g,
 )
@@ -385,6 +386,18 @@ async def update_container_details(
     updates = payload.model_dump(exclude_unset=True)
     effective_content = content_kind if "content_kind" in updates else container.content_kind
     content_changed = "content_kind" in updates and content_kind != container.content_kind
+    items = await _container_items(container_id, session)
+    shipments = await _shipments_for_items(items, session)
+    rejection = composition_rejection(
+        content_kind=effective_content,
+        container_kind=new_kind,
+        shipments=shipments,
+    )
+    if rejection is not None:
+        # Ревью PR #27: новые реквизиты проверяют весь имеющийся состав до
+        # любого сохранения; ручная категория не является обходом BR-005/BR-006.
+        raise HTTPException(status_code=409, detail=rejection)
+
     sent_category = _clean_str(payload.category)
     category_sent = "category" in updates
     if category_sent and sent_category is not None:
@@ -401,8 +414,6 @@ async def update_container_details(
             raise _category_form_error(category, new_kind)
         new_category = category
     elif category_sent or content_changed or kind_changed:
-        items = await _container_items(container_id, session)
-        shipments = await _shipments_for_items(items, session)
         new_category = derive_container_category(effective_content, new_kind, shipments)
         if new_category is None and (
             items or effective_content not in (None, "С рег. отправлениями")
@@ -568,9 +579,21 @@ async def remove_item(
     await session.flush()
     remaining_items = await _container_items(container_id, session)
     remaining_shipments = await _shipments_for_items(remaining_items, session)
-    container.category = derive_container_category(
+    new_category = derive_container_category(
         container.content_kind, container.container_kind, remaining_shipments
     )
+    rejection = composition_rejection(
+        content_kind=container.content_kind,
+        container_kind=container.container_kind,
+        shipments=remaining_shipments,
+    )
+    if container.status == "closed" and remaining_items and (
+        rejection is not None or new_category is None
+    ):
+        # Возврат разрешён как способ исправить состав, но несовместимый остаток
+        # нельзя оставлять в документах: потребуется повторное закрытие после правок.
+        container.status = "open"
+    container.category = new_category
     # Состав изменился после печати — ярлык подлежит повторной печати (спека)
     container.label_printed = False
     await session.commit()
@@ -599,6 +622,30 @@ async def close_container(container_id: int, session: AsyncSession = Depends(get
             detail=(
                 f"Неполные реквизиты ёмкости №{container_id}: "
                 f"{', '.join(missing)}. Заполните реквизиты и повторите закрытие"
+            ),
+        )
+
+    items = await _container_items(container_id, session)
+    shipments = await _shipments_for_items(items, session)
+    rejection = composition_rejection(
+        content_kind=container.content_kind,
+        container_kind=container.container_kind,
+        shipments=shipments,
+    )
+    if rejection is not None:
+        raise HTTPException(status_code=409, detail=rejection)
+    actual_category = derive_container_category(
+        container.content_kind, container.container_kind, shipments
+    )
+    if items and actual_category is None:
+        # Ревью PR #27: категория после возврата может быть NULL. Закрытие
+        # повторно проверяет фактический состав, а не доверяет сохранённому полю.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Нельзя закрыть ёмкость №{container_id}: фактический состав "
+                f"несовместим с формой «{container.container_kind}» по BR-024. "
+                "Измените состав или реквизиты"
             ),
         )
 

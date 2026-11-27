@@ -1,8 +1,6 @@
 import {
-  CONTAINER_CATEGORY_EMS,
   CONTAINER_FORBIDDEN_CONTENT_KINDS,
   CONTAINER_KIND_MESHOK_M,
-  EMS_MAIL_KINDS,
 } from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container, Shipment } from "../shared/types";
@@ -17,8 +15,11 @@ function withKind(template: string, kind: string): string {
 }
 
 /**
- * Предварительная блокировка по BR-005/006. Полная категория нового состава
- * вычисляется только на бэкенде; при остальных несовместимостях UI покажет 409 detail.
+ * Предварительная блокировка только по известным UI реквизитам BR-005/006.
+ * EMS проверяет бэкенд по фактическому составу: редактируемая категория не
+ * описывает его и не должна блокировать разрешённое вложение (ревью PR #27).
+ * Полная категория нового состава также вычисляется только на бэкенде; при
+ * остальных несовместимостях UI покажет 409 detail.
  */
 export function attachmentMatrixReason(
   container: Container,
@@ -33,17 +34,6 @@ export function attachmentMatrixReason(
     if (normalizeShipmentKind(shipment.mail_kind) !== "мешок м") {
       return t("containers.compatibility.meshokKind");
     }
-  }
-  const shipmentIsEms = EMS_MAIL_KINDS.has(normalizeShipmentKind(shipment.mail_kind));
-  const containerIsEms =
-    container.category?.toLocaleLowerCase("ru") === CONTAINER_CATEGORY_EMS.toLocaleLowerCase("ru");
-  // EMS совместим только с EMS в любом порядке: нельзя добавить обычное
-  // отправление в EMS, но и EMS в непустую заказную/сборную ёмкость.
-  if (
-    (containerIsEms && !shipmentIsEms) ||
-    (container.items.length > 0 && !containerIsEms && shipmentIsEms)
-  ) {
-    return t("containers.compatibility.emsOnly");
   }
   return null;
 }

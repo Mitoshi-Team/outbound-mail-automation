@@ -366,6 +366,112 @@ def test_details_auto_value_and_next_attachment_recalculate_override(
     assert automatic.json()["category"] == "заказная"
 
 
+@pytest.mark.parametrize(
+    ("details", "rule"),
+    [
+        ({"container_kind": "мешок М"}, "BR-006"),
+        ({"container_kind": "мешок М", "category": "заказная"}, "BR-006"),
+        ({"content_kind": "С ТМЦ"}, "BR-005"),
+        ({"content_kind": "С ТМЦ", "category": "с ТМЦ"}, "BR-005"),
+    ],
+)
+def test_details_revalidate_existing_composition_without_state_change(
+    client: TestClient, session_factory, details: dict, rule: str
+) -> None:
+    """Scenario: Запрещённое вложение — новые реквизиты проверяют весь состав.
+
+    Регрессия ревью PR #27: и автоматическая, и ручная категория не должны
+    обходить BR-005/BR-006; отказ обязан оставить все реквизиты без изменений.
+    """
+    seed_shipment(session_factory, "IN261116000080", category="Заказное")
+    container = create_container(client)
+    assert add_item(client, container["id"], "IN261116000080").status_code == 200
+    before = client.get(f"/api/containers/{container['id']}").json()
+
+    rejected = client.put(f"/api/containers/{container['id']}/details", json=details)
+
+    assert rejected.status_code == 409
+    assert rule in rejected.json()["detail"]
+    assert client.get(f"/api/containers/{container['id']}").json() == before
+
+
+def seed_pallet_with_removable_first_class(
+    client: TestClient, session_factory
+) -> dict:
+    """Состав паллеты совместим до возврата и требует «сборную» после него."""
+    seed_shipment(
+        session_factory,
+        "IN261116000001",
+        category="С объявленной ценностью",
+    )
+    seed_shipment(
+        session_factory,
+        "IN261116000002",
+        mail_kind="Письмо 1 класса",
+        category="Заказное",
+    )
+    seed_shipment(session_factory, "IN261116000003", category="Заказное")
+    container = create_container(client, kind="паллета")
+    for barcode in ("IN261116000003", "IN261116000002", "IN261116000001"):
+        assert add_item(client, container["id"], barcode).status_code == 200
+    saved = client.put(
+        f"/api/containers/{container['id']}/details", json={"tara_model": "П-II-01"}
+    )
+    assert saved.status_code == 200, saved.text
+    return container
+
+
+def test_close_revalidates_actual_composition_after_return(
+    client: TestClient, session_factory
+) -> None:
+    """Scenario: Закрытие ёмкости с полными реквизитами — только допустимый состав.
+
+    Регрессия ревью PR #27: после возврата письма 1 класса остаток паллеты
+    требует запрещённую для неё «сборную»; закрытие даёт 409 и статус не меняется.
+    """
+    container = seed_pallet_with_removable_first_class(client, session_factory)
+    returned = client.delete(
+        f"/api/containers/{container['id']}/items/IN261116000002"
+    )
+    assert returned.status_code == 200, returned.text
+    assert client.get(f"/api/containers/{container['id']}").json()["category"] is None
+
+    rejected = client.post(f"/api/containers/{container['id']}/close")
+
+    assert rejected.status_code == 409
+    assert "BR-024" in rejected.json()["detail"]
+    body = client.get(f"/api/containers/{container['id']}").json()
+    assert body["status"] == "open"
+    assert body["weight_g"] == 200
+    assert {item["barcode"] for item in body["items"]} == {
+        "IN261116000001",
+        "IN261116000003",
+    }
+
+
+def test_return_from_closed_container_reopens_incompatible_remainder(
+    client: TestClient, session_factory
+) -> None:
+    """Scenario: Удаление отправления из закрытой ёмкости — невалидный остаток open.
+
+    Возврат остаётся способом исправить состав, но ёмкость с запрещённой для
+    паллеты фактической «сборной» не должна оставаться переданной в документы.
+    """
+    container = seed_pallet_with_removable_first_class(client, session_factory)
+    closed = client.post(f"/api/containers/{container['id']}/close")
+    assert closed.status_code == 200, closed.text
+
+    returned = client.delete(
+        f"/api/containers/{container['id']}/items/IN261116000002"
+    )
+
+    assert returned.status_code == 200, returned.text
+    body = client.get(f"/api/containers/{container['id']}").json()
+    assert body["status"] == "open"
+    assert body["category"] is None
+    assert body["label_printed"] is False
+
+
 def test_unknown_shipment_cannot_be_attached(client: TestClient) -> None:
     """Граница RT-008: нет данных для BR-024 — 404, мусорное вложение не создаётся."""
     container = create_container(client)

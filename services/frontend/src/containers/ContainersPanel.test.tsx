@@ -134,36 +134,34 @@ describe("ContainerActionsView — предварительная матрица
     },
   );
 
-  it("не-EMS отправление в EMS disabled с понятной причиной", () => {
+  it("редактируемая категория EMS не блокирует вложение: состав проверит сервер", () => {
     const html = renderActions(containerFixture({ id: 9, category: "EMS" }));
 
-    expect(html).toContain("disabled=\"\"");
-    expect(html).toContain("role=\"note\"");
-    expect(html).toContain("В ёмкость EMS вкладываются только отправления EMS (BR-005)");
+    expect(html).not.toContain("disabled=\"\"");
+    expect(html).not.toContain("В ёмкость EMS вкладываются только отправления EMS (BR-005)");
   });
 
-  it.each(["заказная", "сборная"])(
-    "EMS в непустую ёмкость категории «%s» disabled с понятной причиной",
-    (category) => {
-      const emsShipment = {
-        ...shipment,
-        barcode: "ED8503401893RU",
-        mail_kind: "Отправление EMS",
-      };
-      const html = renderActions(
-        containerFixture({
-          id: 12,
-          category,
-          items: [{ barcode: shipment.barcode, weight_g: shipment.weight_g }],
-        }),
-        emsShipment,
-      );
+  it("второй EMS не блокируется вручную изменённой категорией «сборная»", () => {
+    const emsShipment = {
+      ...shipment,
+      barcode: "ED8503401893RU",
+      mail_kind: "Отправление EMS",
+    };
+    const html = renderActions(
+      containerFixture({
+        id: 12,
+        category: "сборная",
+        items: [{ barcode: "ED8503401892RU", weight_g: shipment.weight_g }],
+      }),
+      emsShipment,
+    );
 
-      expect(html).toContain("disabled=\"\"");
-      expect(html).toContain("role=\"note\"");
-      expect(html).toContain("В ёмкость EMS вкладываются только отправления EMS (BR-005)");
-    },
-  );
+    // Регрессия ревью PR #27: редактируемая категория не описывает фактический
+    // состав. Разрешённый EMS должен дойти до сервера, который пересчитает категорию.
+    expect(html).not.toContain("disabled=\"\"");
+    expect(html).not.toContain("role=\"note\"");
+    expect(html).not.toContain("В ёмкость EMS вкладываются только отправления EMS (BR-005)");
+  });
 
   it("в мешок М нельзя вложить отправление другого вида", () => {
     const html = renderActions(containerFixture({ id: 10, container_kind: "мешок М" }));

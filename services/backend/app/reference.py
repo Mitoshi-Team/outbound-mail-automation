@@ -209,6 +209,37 @@ def derive_container_category(
     return None
 
 
+def composition_rejection(
+    *,
+    content_kind: str | None,
+    container_kind: str,
+    shipments: Iterable[ShipmentCategoryData],
+) -> str | None:
+    """Проверить весь фактический состав по BR-005/BR-006; None — запрета нет.
+
+    Используется не только перед вложением, но и при смене реквизитов, возврате
+    и закрытии: ни один путь не должен сохранять ранее допустимый, а теперь
+    несовместимый состав. Ручная категория на этот результат не влияет.
+    """
+    rows = list(shipments)
+    if not rows:
+        return None
+    if content_kind in FORBIDDEN_CONTENT_KINDS:
+        return f"В ёмкость «{content_kind}» вложения запрещены матрицей (BR-005)"
+    if _normalize_name(container_kind) == _normalize_name(MESHOK_M_KIND):
+        if len(rows) != 1:
+            return "Мешок М принимает ровно одно отправление вида «Мешок М» (BR-006)"
+        if not is_meshok_m_mail_kind(rows[0].mail_kind):
+            return "В мешок М можно вложить только отправление вида «Мешок М» (BR-006)"
+
+    # EMS совместим только с EMS независимо от порядка и ручной категории.
+    has_ems = any(is_ems_mail_kind(item.mail_kind) for item in rows)
+    has_non_ems = any(not is_ems_mail_kind(item.mail_kind) for item in rows)
+    if has_ems and has_non_ems:
+        return "В ёмкость EMS вкладываются только отправления EMS (BR-005)"
+    return None
+
+
 def attachment_rejection(
     *,
     content_kind: str | None,
@@ -217,23 +248,11 @@ def attachment_rejection(
     shipment: ShipmentCategoryData,
 ) -> str | None:
     """Явные запреты BR-005/BR-006 до изменения состава; None — запрета нет."""
-    existing_shipments = list(current_shipments)
-    if content_kind in FORBIDDEN_CONTENT_KINDS:
-        return f"В ёмкость «{content_kind}» вложения запрещены матрицей (BR-005)"
-    if _normalize_name(container_kind) == _normalize_name(MESHOK_M_KIND):
-        if len(existing_shipments) >= 1:
-            return "Мешок М принимает ровно одно отправление вида «Мешок М» (BR-006)"
-        if not is_meshok_m_mail_kind(shipment.mail_kind):
-            return "В мешок М можно вложить только отправление вида «Мешок М» (BR-006)"
-
-    # EMS совместим только с EMS в любом порядке вложения. Проверяем фактический
-    # состав, а не вычисленную категорию: иначе EMS попадал бы в «сборную».
-    shipment_is_ems = is_ems_mail_kind(shipment.mail_kind)
-    has_ems = any(is_ems_mail_kind(item.mail_kind) for item in existing_shipments)
-    has_non_ems = any(not is_ems_mail_kind(item.mail_kind) for item in existing_shipments)
-    if (has_ems and not shipment_is_ems) or (has_non_ems and shipment_is_ems):
-        return "В ёмкость EMS вкладываются только отправления EMS (BR-005)"
-    return None
+    return composition_rejection(
+        content_kind=content_kind,
+        container_kind=container_kind,
+        shipments=[*current_shipments, shipment],
+    )
 
 
 def is_oversize_weight_g(weight_g: int) -> bool:
