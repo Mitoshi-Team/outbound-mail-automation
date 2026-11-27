@@ -102,6 +102,8 @@ def test_label_contains_all_required_fields(client: TestClient, session_factory)
     assert res.status_code == 200, res.text
     html = res.text
     assert container_barcode in html  # ШИ ёмкости
+    # Имя файла при «Сохранить как PDF» предлагается из <title> (issue #12)
+    assert f"<title>Ярлык ёмкости {container_barcode}</title>" in html
     assert "Москва 101000" in html  # направление
     assert "7000" in html  # вес брутто (тара + вложения)
     assert "С рег. отправлениями" in html  # вид вложения — реквизит ёмкости (BR-015)

@@ -73,7 +73,11 @@ def render_label_html(
     marks: list[str],
     reprint: bool,
 ) -> str:
-    """Ярлык ёмкости: направление, вес брутто, вид вложения, отметки, ШИ (BR-015)."""
+    """Ярлык ёмкости: направление, вес брутто, вид вложения, отметки, ШИ (BR-015).
+
+    ШИ в <title>: браузер предлагает его как имя файла при «Сохранить как PDF»
+    (issue #12 — печать с автоподстановкой имени файла).
+    """
     marks_html = ", ".join(escape(m) for m in marks)
     body = f"""
     <h1>{escape(LABEL_TITLE)}</h1>
@@ -87,7 +91,8 @@ def render_label_html(
       <tr><th>Отметки</th><td>{marks_html}</td></tr>
     </table>
 """
-    return _page(LABEL_TITLE, body, watermark=reprint)
+    title = f"{LABEL_TITLE} {container_barcode}" if container_barcode else LABEL_TITLE
+    return _page(title, body, watermark=reprint)
 
 
 def render_f16_html(
@@ -118,7 +123,9 @@ def render_f16_html(
       <tr><th colspan='2'><b>Всего отправлений: {len(items)}</b></th><th>{total_weight}</th></tr>
     </table>
 """
-    return _page(F16_TITLE, body, watermark=reprint)
+    # ШИ группы в <title> — имя файла при «Сохранить как PDF» (issue #12)
+    title = f"{F16_TITLE} {group_barcode}" if group_barcode else F16_TITLE
+    return _page(title, body, watermark=reprint)
 
 
 def render_invoice_html(
@@ -141,6 +148,8 @@ def render_invoice_html(
 
     total_containers = sum(q for _, q in container_rows)
     total_shipments = sum(q for _, q in shipment_rows)
+    # Дата в <title> — имя файла при «Сохранить как PDF» (issue #12)
+    title = f"{INVOICE_TITLE} {time.strftime('%d.%m.%Y')}"
     body = f"""
     <h1>{escape(INVOICE_TITLE)}</h1>
     <p class="subtitle">{escape(INVOICE_NO_DIRECTIONS_TITLE)} · сформирована {escape(generated)} · {escape(SYNTHETIC_NOTICE)}</p>
@@ -155,4 +164,4 @@ def render_invoice_html(
       <tr><th><b>Всего отправлений</b></th><th>{total_shipments}</th></tr>
     </table>
 """
-    return _page(INVOICE_TITLE, body, watermark=reprint)
+    return _page(title, body, watermark=reprint)
