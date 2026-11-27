@@ -2,10 +2,13 @@ import { api } from "../../shared/api/client";
 import {
   CONTAINER_BARCODE_LENGTH,
   CONTAINER_BARCODE_PATTERN,
+  DOMESTIC_BARCODE_LENGTH,
+  DOMESTIC_BARCODE_PATTERN,
   HTTP_STATUS_NOT_FOUND,
-  SHIPMENT_BARCODE_LENGTHS,
-  SHIPMENT_BARCODE_PATTERN,
+  S10_BARCODE_LENGTH,
+  S10_BARCODE_PATTERN,
 } from "../../shared/constants";
+import { t } from "../../shared/i18n";
 import type { Shipment } from "../../shared/types";
 import { useAppStore } from "../../store/useAppStore";
 
@@ -17,7 +20,9 @@ export type LookupShipmentResult =
   | { ok: true; shipment: Shipment }
   | { ok: false; error: string };
 
-const EXPECTED_SHIPMENT_LENGTHS_TEXT = SHIPMENT_BARCODE_LENGTHS.join(" или ");
+const shipmentFormats = t("registration.barcode.formats")
+  .replace("{domestic}", String(DOMESTIC_BARCODE_LENGTH))
+  .replace("{s10}", String(S10_BARCODE_LENGTH));
 
 /**
  * Валидация маски ШИ отправления до отправки HTTP-запроса (SC-001 / SC-004, BR-007).
@@ -26,25 +31,24 @@ const EXPECTED_SHIPMENT_LENGTHS_TEXT = SHIPMENT_BARCODE_LENGTHS.join(" или ")
 export function validateShipmentBarcode(raw: string): BarcodeValidationResult {
   const barcode = raw.trim();
   if (!barcode) {
-    return { valid: false, error: "Введите штриховой идентификатор отправления" };
+    return { valid: false, error: t("registration.barcode.empty") };
   }
 
   if (CONTAINER_BARCODE_PATTERN.test(barcode)) {
     return {
       valid: false,
-      error: `Введён ШИ ёмкости или накладной (${CONTAINER_BARCODE_LENGTH} цифр). Ожидается ШИ отправления (${EXPECTED_SHIPMENT_LENGTHS_TEXT} символов)`,
+      error: t("registration.barcode.container")
+        .replace("{length}", String(CONTAINER_BARCODE_LENGTH))
+        .replace("{formats}", shipmentFormats),
     };
   }
 
-  const isAllowedLength = (SHIPMENT_BARCODE_LENGTHS as readonly number[]).includes(barcode.length);
-  if (!isAllowedLength || !SHIPMENT_BARCODE_PATTERN.test(barcode)) {
-    return {
-      valid: false,
-      error: `Неверный формат ШИ отправления: требуется ${EXPECTED_SHIPMENT_LENGTHS_TEXT} символов (латинские буквы и цифры)`,
-    };
-  }
-
-  return { valid: true, barcode };
+  if (DOMESTIC_BARCODE_PATTERN.test(barcode)) return { valid: true, barcode };
+  if (S10_BARCODE_PATTERN.test(barcode)) return { valid: true, barcode: barcode.toUpperCase() };
+  return {
+    valid: false,
+    error: t("registration.barcode.invalid").replace("{formats}", shipmentFormats),
+  };
 }
 
 /** Извлекает текст ошибки FastAPI `{ detail: string }` для показа оператору (BR-008). */

@@ -1,13 +1,18 @@
 /** Константы валидации штриховых идентификаторов (RS-010, BR-007). */
 
 /** Допустимые длины ШИ отправления (символов). */
-export const SHIPMENT_BARCODE_LENGTHS = [11, 14] as const;
+export const SHIPMENT_BARCODE_LENGTHS = [13, 14] as const;
+export const [S10_BARCODE_LENGTH, DOMESTIC_BARCODE_LENGTH] = SHIPMENT_BARCODE_LENGTHS;
 
 /** Длина ШИ ёмкости или накладной (цифр). */
 export const CONTAINER_BARCODE_LENGTH = 16;
 
-/** Допустимые символы в ШИ отправления (латиница и цифры). */
-export const SHIPMENT_BARCODE_PATTERN = /^[A-Za-z0-9]+$/;
+const S10_LETTERS_PER_EDGE = 2;
+const S10_DIGIT_COUNT = S10_BARCODE_LENGTH - 2 * S10_LETTERS_PER_EDGE;
+export const DOMESTIC_BARCODE_PATTERN = new RegExp(`^[0-9]{${DOMESTIC_BARCODE_LENGTH}}$`);
+export const S10_BARCODE_PATTERN = new RegExp(
+  `^[A-Za-z]{${S10_LETTERS_PER_EDGE}}[0-9]{${S10_DIGIT_COUNT}}[A-Za-z]{${S10_LETTERS_PER_EDGE}}$`,
+);
 
 /** Паттерн ШИ ёмкости/накладной (ровно CONTAINER_BARCODE_LENGTH цифр). */
 export const CONTAINER_BARCODE_PATTERN = new RegExp(`^\\d{${CONTAINER_BARCODE_LENGTH}}$`);

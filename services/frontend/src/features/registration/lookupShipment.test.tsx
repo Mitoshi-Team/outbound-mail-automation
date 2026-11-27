@@ -15,7 +15,7 @@ vi.mock("../../shared/api/client", () => ({
 }));
 
 const sampleShipment: Shipment = {
-  barcode: "IN261116000001",
+  barcode: "99000011000017",
   mail_kind: "Письмо",
   weight_g: 19,
   short_name: "П/Ц",
@@ -28,43 +28,46 @@ const sampleShipment: Shipment = {
 
 beforeEach(() => {
   useAppStore.getState().reset();
-  vi.clearAllMocks();
+  vi.mocked(api.GET).mockReset();
 });
 
 describe("Экран регистрации отправления (SC-001)", () => {
-  it("SC-001: happy path — скан существующего ШИ (14 символов) заполняет store и сбрасывает ошибку", async () => {
+  it("SC-004: внутренний ШИ из 14 цифр запрашивается без потери ведущего нуля", async () => {
+    const domesticShipment = { ...sampleShipment, barcode: "01234567890123" };
     vi.mocked(api.GET).mockResolvedValueOnce({
-      data: sampleShipment,
+      data: domesticShipment,
       error: undefined,
       response: new Response(null, { status: 200 }),
     } as never);
 
-    const result = await lookupShipment("  IN261116000001  ");
+    const result = await lookupShipment("  01234567890123  ");
 
     expect(api.GET).toHaveBeenCalledWith("/api/shipments/{barcode}", {
-      params: { path: { barcode: "IN261116000001" } },
+      params: { path: { barcode: "01234567890123" } },
     });
-    expect(result).toEqual({ ok: true, shipment: sampleShipment });
-    expect(useAppStore.getState().shipment).toEqual(sampleShipment);
+    expect(result).toEqual({ ok: true, shipment: domesticShipment });
+    expect(useAppStore.getState().shipment).toEqual(domesticShipment);
     expect(useAppStore.getState().shipmentError).toBeNull();
   });
 
-  it("SC-001: happy path — ШИ длиной 11 символов проходит валидацию и запрашивается в API", async () => {
-    const shortBarcodeShipment: Shipment = {
+  it("SC-004: международный S10 из 13 символов ищется в верхнем регистре", async () => {
+    const internationalShipment: Shipment = {
       ...sampleShipment,
-      barcode: "AB123456789",
+      barcode: "RR123456785RU",
       origin_flag: "Досылка почты",
     };
     vi.mocked(api.GET).mockResolvedValueOnce({
-      data: shortBarcodeShipment,
+      data: internationalShipment,
       error: undefined,
       response: new Response(null, { status: 200 }),
     } as never);
 
-    const result = await lookupShipment("AB123456789");
+    const result = await lookupShipment("rr123456785ru");
 
-    expect(api.GET).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ ok: true, shipment: shortBarcodeShipment });
+    expect(api.GET).toHaveBeenCalledWith("/api/shipments/{barcode}", {
+      params: { path: { barcode: "RR123456785RU" } },
+    });
+    expect(result).toEqual({ ok: true, shipment: internationalShipment });
     expect(useAppStore.getState().shipment?.origin_flag).toBe("Досылка почты");
   });
 
@@ -75,7 +78,7 @@ describe("Экран регистрации отправления (SC-001)", ()
       response: new Response(null, { status: HTTP_STATUS_NOT_FOUND }),
     } as never);
 
-    const result = await lookupShipment("IN999999999999");
+    const result = await lookupShipment("99000011099991");
 
     expect(result).toEqual({ ok: false, error: "Отправление не найдено по ШИ" });
     expect(useAppStore.getState().shipment).toBeNull();
@@ -87,7 +90,7 @@ describe("Экран регистрации отправления (SC-001)", ()
   it("SC-001: сетевая ошибка при запросе перехватывается и отображается оператору", async () => {
     vi.mocked(api.GET).mockRejectedValueOnce(new Error("Network error"));
 
-    const result = await lookupShipment("IN261116000001");
+    const result = await lookupShipment("99000011000017");
 
     expect(result).toEqual({ ok: false, error: "Network error" });
     expect(useAppStore.getState().shipment).toBeNull();
@@ -106,13 +109,17 @@ describe("Экран регистрации отправления (SC-001)", ()
     expect(useAppStore.getState().shipmentErrorKind).toBe("validation");
   });
 
-  it("SC-001: невалидная маска — неверная длина ШИ блокирует запрос до API", async () => {
-    const result = await lookupShipment("12345");
+  it.each(["12345", "AB123456789", "12345678901", "1234567890123", "IN261116000001", "RR123456785R7", "РР123456785RU"])(
+    "SC-004: неверная маска %s блокирует запрос до API",
+    async (barcode) => {
+      const result = await lookupShipment(barcode);
 
-    expect(api.GET).not.toHaveBeenCalled();
-    expect(result.ok).toBe(false);
-    expect(useAppStore.getState().shipmentError).toContain("11 или 14 символов");
-  });
+      expect(api.GET).not.toHaveBeenCalled();
+      expect(result.ok).toBe(false);
+      expect(useAppStore.getState().shipmentError).toContain("14 цифр");
+      expect(useAppStore.getState().shipmentError).toContain("S10");
+    },
+  );
 
   it("SC-001: невалидная маска — ШИ ёмкости (16 цифр) отклоняется до запроса", async () => {
     const result = await lookupShipment("1234567890123456");
@@ -131,7 +138,7 @@ describe("Экран регистрации отправления (SC-001)", ()
   it("SC-001: ShipmentCard отображает данные отправления, источник и StatusChip «найдено»", () => {
     const html = renderToStaticMarkup(<ShipmentCard shipment={sampleShipment} />);
 
-    expect(html).toContain("IN261116000001");
+    expect(html).toContain("99000011000017");
     expect(html).toContain("Письмо");
     expect(html).toContain("Возврат");
     expect(html).toContain("найдено");

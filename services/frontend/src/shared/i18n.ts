@@ -19,6 +19,10 @@ const ru = {
   "shell.errorBoundary.retry": "Продолжить работу",
 
   "registration.notFound": "не найдено",
+  "registration.barcode.empty": "Введите штриховой идентификатор отправления",
+  "registration.barcode.formats": "{domestic} цифр для внутреннего отправления или {s10} символов S10 (например, RR123456785RU)",
+  "registration.barcode.container": "Введён ШИ ёмкости или накладной ({length} цифр). Ожидается ШИ отправления: {formats}.",
+  "registration.barcode.invalid": "Неверный формат ШИ отправления: {formats}.",
   "registration.retryScan": "Проверьте номер на этикетке и повторите скан.",
   "registration.manual.open": "Ввести данные вручную",
   "registration.manual.close": "Закрыть и сбросить черновик",

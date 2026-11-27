@@ -1,9 +1,9 @@
 import { useState } from "react";
 
 const examples = [
-  { flow: "Возврат", code: "IN261116000001" },
-  { flow: "Досылка", code: "IN261116000004" },
-  { flow: "Приём", code: "IN261116000219" },
+  { flow: "Возврат", code: "99000011000017" },
+  { flow: "Досылка", code: "RR123456785RU" },
+  { flow: "Приём", code: "99000011002196" },
 ];
 
 export function DemoLabel({ busy, onScan }: { busy: boolean; onScan: (code: string) => void }) {
@@ -16,7 +16,7 @@ export function DemoLabel({ busy, onScan }: { busy: boolean; onScan: (code: stri
     </label>
     <button className="demo-code" type="button" disabled={busy} onClick={() => onScan(code)}
       title="Считать демо-этикетку">
-      <img src={`/registration-labels/${code}.png`} alt="" width="210" height="38" />
+      <img src={`/registration-labels/${code}.svg`} alt="" width="210" height="38" />
       <span>{code}</span>
     </button>
   </div>;
