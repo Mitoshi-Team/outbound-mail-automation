@@ -191,7 +191,7 @@ export interface paths {
         };
         /**
          * Reprint Label
-         * @description Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «не для печати» (BR-016).
+         * @description Повторная печать ярлыка (SC-006): тот же шаблон, водяной знак «копия · повторная печать» (BR-016).
          */
         get: operations["reprint_label_api_documents_containers__container_id__label_get"];
         put?: never;
@@ -215,7 +215,7 @@ export interface paths {
         };
         /**
          * Reprint F16
-         * @description Повторная печать ф.16 — водяной знак «не для печати» (BR-016).
+         * @description Повторная печать ф.16 — водяной знак «копия · повторная печать» (BR-016).
          */
         get: operations["reprint_f16_api_documents_containers__container_id__f16_get"];
         put?: never;

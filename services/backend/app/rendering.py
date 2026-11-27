@@ -11,7 +11,10 @@ import time
 from html import escape
 
 # RS-010: конфигурационные константы печатных форм
-WATERMARK_TEXT = "не для печати"
+# BR-016: повторная печать помечается водяным знаком. Формулировка «копия ·
+# повторная печать» (правка инженера): повторная печать правилом разрешена,
+# знак лишь помечает документ как дубликат, а не запрещает печать
+WATERMARK_TEXT = "копия · повторная печать"
 SYNTHETIC_NOTICE = "Данные вымышленные (демо прототипа, BR-014)"
 LABEL_TITLE = "Ярлык ёмкости"
 # Титул — как в руководстве СИП («накладная ф.23-а», reference/): коды форм не
@@ -35,10 +38,12 @@ _PRINT_CSS = """
                   border: 2px solid #000; margin: 12px 0; font-weight: bold; }
   .doc .marks { margin-top: 8px; font-size: 14px; font-weight: bold; }
   .doc .notice { color: #666; font-size: 10px; margin-top: 16px; }
-  .doc .watermark { position: fixed; top: 45%; left: 50%; transform:
-                    translate(-50%, -50%) rotate(-30deg); font-size: 60px;
-                    color: rgba(200, 0, 0, 0.25); white-space: nowrap;
-                    z-index: -1; font-weight: bold; }
+  .doc .watermark { position: fixed; inset: 0; display: flex; align-items: center;
+                    justify-content: center; pointer-events: none; z-index: -1; }
+  .doc .watermark span { transform: rotate(-35deg); font-size: 48px;
+                    letter-spacing: 8px; text-transform: uppercase;
+                    color: rgba(100, 116, 139, 0.16); border: 5px solid rgba(100, 116, 139, 0.16);
+                    border-radius: 12px; padding: 6px 20px; white-space: nowrap; font-weight: bold; }
 """
 
 _CSS = f"<style>{_PRINT_CSS}</style>"
@@ -46,7 +51,11 @@ _CSS = f"<style>{_PRINT_CSS}</style>"
 
 def _page(title: str, body: str, watermark: bool) -> str:
     """Каркас печатной страницы; при повторной печати — водяной знак (BR-016)."""
-    mark = f'<div class="watermark">{escape(WATERMARK_TEXT)}</div>' if watermark else ""
+    mark = (
+        f'<div class="watermark"><span>{escape(WATERMARK_TEXT)}</span></div>'
+        if watermark
+        else ""
+    )
     return f"<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'><title>{escape(title)}</title>{_CSS}</head><body>{mark}<div class='doc'>{body}</div></body></html>"
 
 
