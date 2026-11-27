@@ -58,6 +58,14 @@ def generate_container_barcode(container_id: int) -> str:
     return f"{CONTAINER_BARCODE_PREFIX}{container_id:0{CONTAINER_BARCODE_DIGITS - len(CONTAINER_BARCODE_PREFIX)}d}"
 
 
+def _clean_str(value: str | None) -> str | None:
+    """Ревью PR #19 (п.3): пустая/пробельная строка — это «реквизит не указан»:
+    сохраняется как NULL, а не как «   » (иначе обходится обязательность на закрытии)."""
+    if value is None or not value.strip():
+        return None
+    return value.strip()
+
+
 def _validate_content_kind(content_kind: str | None) -> None:
     """RSec-003: вид вложения — только значения справочника, ручной ввод исключён."""
     if content_kind is not None and content_kind not in CONTENT_KIND_OPTIONS:
@@ -67,6 +75,29 @@ def _validate_content_kind(content_kind: str | None) -> None:
                 f"Неизвестный вид вложения «{content_kind}» — выберите значение из справочника"
             ),
         )
+
+
+async def _get_container_locked(container_id: int, session: AsyncSession) -> Container | None:
+    """Единая точка чтения ёмкости для мутаций (правка реквизитов, вложение,
+    закрытие): блокировка строки до конца транзакции. Ревью PR #19 (п.1):
+    правка тары и вложение считали брутто по разным снимкам — сумма терялась.
+    FOR UPDATE поддержан PostgreSQL; SQLite (unit-тесты) его не рендерит —
+    параллельность проверяет интеграционный тест на PG."""
+    result = await session.execute(
+        select(Container).where(Container.id == container_id).with_for_update()
+    )
+    return result.scalar_one_or_none()
+
+
+def missing_requisites(container: Container) -> list[str]:
+    """Перечень недостающих обязательных реквизитов (спека containers, «Неполные
+    реквизиты»). Пустая/пробельная строка в старых записях = реквизит отсутствует
+    (ревью PR #19, п.3: «обязательность — в том числе для имеющихся записей»)."""
+    return [
+        title
+        for field, title in REQUIRED_FOR_CLOSE.items()
+        if not (value := getattr(container, field, None)) or not str(value).strip()
+    ]
 
 
 def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
@@ -115,8 +146,21 @@ async def create_container(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
         )
-    _validate_content_kind(payload.content_kind)
+    # Ревью PR #19 (п.3): пробельные строки в реквизитах → NULL, обязательные
+    # (категория, вид тары) не допускают пустоты вовсе
+    category = _clean_str(payload.category)
+    container_kind = _clean_str(payload.container_kind)
+    if category is None or container_kind is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Категория и вид ёмкости обязательны — заполните их без пустых значений",
+        )
+    _validate_content_kind(_clean_str(payload.content_kind))
     data = payload.model_dump()
+    data["category"] = category
+    data["container_kind"] = container_kind
+    for str_field in ("direction", "content_kind", "tara_model", "tara_number", "seal_number"):
+        data[str_field] = _clean_str(data[str_field])
     if data["max_weight_g"] is None:
         # Лимит не задан — подставляем справочный по виду тары (BR-003)
         reference_limit = KIND_MAX_WEIGHT_G.get(data["container_kind"])
@@ -204,6 +248,7 @@ async def ensure_rpo_group(session: AsyncSession = Depends(get_session)) -> Cont
 
 @router.get("/{container_id}", response_model=ContainerOut)
 async def get_container(container_id: int, session: AsyncSession = Depends(get_session)) -> ContainerOut:
+    # Чтение — без блокировки: FOR UPDATE нужен только мутациям (details/items/close)
     container = await session.get(Container, container_id)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
@@ -231,7 +276,7 @@ async def update_container_details(
     СИП (п. 3.1.2 «Смена вида вложения») требует удалять, но поведение не покрыто
     задачей — вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).
     """
-    container = await session.get(Container, container_id)
+    container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":
@@ -242,14 +287,18 @@ async def update_container_details(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
         )
-    _validate_content_kind(payload.content_kind)
+    # Ревью PR #19 (п.3): пробельная строка — «поле очищено» → NULL; валидация
+    # справочника — по очищенному значению
+    content_kind = _clean_str(payload.content_kind)
+    _validate_content_kind(content_kind)
 
     # RS-015: считаем итог ДО изменений — сохранение атомарно, при отказе
     # состояние не меняется (RT-008). Смена вида тары переносит справочный
     # лимит нового вида (BR-003): паллета, «переделанная» в ящик, не может
     # сохранить 500-килограммовый лимит.
-    new_kind = payload.container_kind or container.container_kind
-    if payload.container_kind is not None and payload.container_kind != container.container_kind:
+    sent_kind = _clean_str(payload.container_kind)
+    new_kind = sent_kind or container.container_kind
+    if sent_kind is not None and sent_kind != container.container_kind:
         reference_limit = KIND_MAX_WEIGHT_G.get(new_kind)
         if reference_limit is None:
             raise HTTPException(
@@ -273,10 +322,22 @@ async def update_container_details(
             ),
         )
 
-    # Частичное обновление: None — поле не менять (оператор дозаполняет по одному)
-    updates = payload.model_dump(exclude_unset=True, exclude_none=True)
-    for field, value in updates.items():
-        setattr(container, field, value)
+    # Частичное обновление: поле не пришло — не менять; пришло пустым — очистить
+    # (ревью PR #19, п.3: пробельные значения не записываются как есть)
+    updates = payload.model_dump(exclude_unset=True)
+    cleaned_fields = {
+        "content_kind": content_kind,
+        "container_kind": sent_kind,
+        "category": _clean_str(payload.category),
+        "tara_model": _clean_str(payload.tara_model),
+        "tara_number": _clean_str(payload.tara_number),
+        "seal_number": _clean_str(payload.seal_number),
+    }
+    for field, value in cleaned_fields.items():
+        if field in updates:
+            setattr(container, field, value)
+    if payload.tara_weight_g is not None:
+        container.tara_weight_g = payload.tara_weight_g
     container.max_weight_g = effective_limit
     container.weight_g = new_weight
     await session.commit()
@@ -289,7 +350,7 @@ async def add_item(
     container_id: int, payload: ItemIn, session: AsyncSession = Depends(get_session)
 ) -> dict:
     """Вложение отправления в ёмкость с проверкой лимита массы (BR-003)."""
-    container = await session.get(Container, container_id)
+    container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":
@@ -350,18 +411,9 @@ async def add_item(
     return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
 
 
-def missing_requisites(container: Container) -> list[str]:
-    """Перечень недостающих обязательных реквизитов (спека containers, «Неполные реквизиты»)."""
-    return [
-        title
-        for field, title in REQUIRED_FOR_CLOSE.items()
-        if not getattr(container, field, None)
-    ]
-
-
 @router.post("/{container_id}/close")
 async def close_container(container_id: int, session: AsyncSession = Depends(get_session)) -> dict:
-    container = await session.get(Container, container_id)
+    container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":

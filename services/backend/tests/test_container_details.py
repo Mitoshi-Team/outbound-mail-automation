@@ -394,3 +394,73 @@ def test_label_rejected_for_rpo_group(client: TestClient) -> None:
     res = client.post(f"/api/documents/containers/{group['id']}/label")
     assert res.status_code == 409
     assert "ф.16" in res.json()["detail"]
+
+
+def test_details_whitespace_requisitions_normalized(client: TestClient) -> None:
+    """Регрессия ревью PR #19 (п.3): пробельная модель тары не сохраняется «как есть» —
+    поле очищается в NULL, обязательность на закрытии обхода не находит."""
+    container_id = create_container(client, content_kind="С рег. отправлениями")
+
+    res = client.put(
+        f"/api/containers/{container_id}/details", json={"tara_model": "   "}
+    )
+    assert res.status_code == 200, res.text
+    assert client.get(f"/api/containers/{container_id}").json()["tara_model"] is None
+
+    # Реквизит фактически пуст — закрытие блокируется с перечнем
+    res = client.post(f"/api/containers/{container_id}/close")
+    assert res.status_code == 409
+    assert "модель тары" in res.json()["detail"]
+
+
+def test_close_blocks_whitespace_requisites_from_legacy_rows(
+    client: TestClient, session_factory
+) -> None:
+    """Регрессия ревью PR #19 (п.3): обязательность реквизитов — и для старых
+    записей: пробельный вид тары в БД блокирует закрытие."""
+
+    async def _seed() -> None:
+        async with session_factory() as session:
+            session.add(
+                Container(
+                    category="заказная",
+                    container_kind="ящик",
+                    content_kind="  ",
+                    tara_model="   ",
+                    status="open",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(_seed())
+
+    res = client.post("/api/containers/1/close")
+    assert res.status_code == 409
+    detail = res.json()["detail"]
+    assert "вид вложения" in detail and "модель тары" in detail
+
+
+def test_create_normalizes_blank_strings(client: TestClient) -> None:
+    """Ревью PR #19 (п.3): пустые/пробельные реквизиты при создании → NULL,
+    обязательные (категория, вид) — 422 на пустоту."""
+    res = client.post(
+        "/api/containers",
+        json={
+            "category": "  заказная  ",
+            "container_kind": " ящик ",
+            "content_kind": "   ",
+            "tara_model": "  ",
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["category"] == "заказная"  # пробелы сняты
+    assert body["container_kind"] == "ящик"
+    assert body["content_kind"] is None
+    assert body["tara_model"] is None
+
+    res = client.post(
+        "/api/containers", json={"category": "   ", "container_kind": "ящик"}
+    )
+    assert res.status_code == 422
+    assert "обязательны" in res.json()["detail"]

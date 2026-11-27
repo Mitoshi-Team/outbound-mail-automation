@@ -22,11 +22,18 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
 
     async def _setup() -> None:
         async with engine.begin() as conn:
-            # Схема ДО change #11: без barcode/direction/label_printed
+            # Схема ДО change #11: без barcode/direction/label_printed;
+            # вложения (container_items) существовали с change #9
             await conn.execute(
                 text(
                     "CREATE TABLE containers (id INTEGER PRIMARY KEY, category VARCHAR(50), "
                     "container_kind VARCHAR(50), weight_g BIGINT, status VARCHAR(30))"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE TABLE container_items (id INTEGER PRIMARY KEY, "
+                    "container_id BIGINT, shipment_barcode VARCHAR(14), weight_g BIGINT)"
                 )
             )
             await conn.execute(
@@ -93,4 +100,71 @@ def test_migration_is_idempotent(tmp_path) -> None:
 
     names = asyncio.run(_columns())
     assert len(names) == len(set(names)), f"дубли колонок: {names}"
+    asyncio.run(engine.dispose())
+
+
+def test_migration_merges_duplicate_open_rpo_groups(tmp_path) -> None:
+    """Ревью PR #19 (п.2): старая БД с двумя открытыми группами РПО — раньше
+    миграция падала на CREATE UNIQUE INDEX и откатывалась целиком. Теперь
+    дубли разбираются без потери данных: вложения переносятся в старшую группу,
+    вес пересчитывается, опустевшие дубли удаляются, индекс достраивается."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'dups.db'}")
+
+    async def _setup() -> None:
+        async with engine.begin() as conn:
+            # Схема ДО change #10: без content_kind/tara_weight_g; две открытые
+            # группы РПО (гонка параллельного создания до индекса)
+            await conn.execute(
+                text(
+                    "CREATE TABLE containers (id INTEGER PRIMARY KEY, category VARCHAR(50), "
+                    "container_kind VARCHAR(50), tara_model VARCHAR(100), weight_g BIGINT, "
+                    "max_weight_g BIGINT, status VARCHAR(30))"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE TABLE container_items (id INTEGER PRIMARY KEY, "
+                    "container_id BIGINT, shipment_barcode VARCHAR(14), weight_g BIGINT)"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO containers (id, category, container_kind, tara_model, weight_g, "
+                    "max_weight_g, status) VALUES "
+                    "(1, 'сборная', 'группа РПО', 'Без тары', 1000, NULL, 'open'), "
+                    "(2, 'сборная', 'группа РПО', 'Без тары', 2000, NULL, 'open')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO container_items (container_id, shipment_barcode, weight_g) "
+                    "VALUES (1, 'IN261116000001', 1000), (2, 'IN261116000002', 2000)"
+                )
+            )
+
+    asyncio.run(_setup())
+    result = asyncio.run(ensure_schema_columns(engine))
+
+    assert result.merged_rpo_duplicates == 1
+    assert result.index_ready is True
+
+    async def _check() -> None:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            containers = (
+                await session.execute(
+                    text("SELECT id, weight_g FROM containers ORDER BY id")
+                )
+            ).all()
+            # Дубль удалён; старшая группа — хранитель, обе вложения у неё (RT-008)
+            assert containers == [(1, 3000)]  # 0 тара + 1000 + 2000 перенесённых
+            items = (
+                await session.execute(
+                    text("SELECT container_id, shipment_barcode FROM container_items")
+                )
+            ).all()
+            assert items == [(1, "IN261116000001"), (1, "IN261116000002")]
+
+    asyncio.run(_check())
+    asyncio.run(ensure_schema_columns(engine))  # повторный прогон — идемпотентен
     asyncio.run(engine.dispose())
