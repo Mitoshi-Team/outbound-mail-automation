@@ -9,6 +9,7 @@ import {
   addShipmentToContainer,
   closeContainer,
   createContainer,
+  removeShipmentFromContainer,
   sendToRpoGroup,
 } from "./containerActions";
 import { ContainerDetailsModal, incompleteRequisitesMessage } from "./ContainerDetailsModal";
@@ -39,6 +40,7 @@ type ActionsViewProps = {
   onAdd: () => void;
   onClose: () => void;
   onDetails: () => void;
+  onRemove: () => void;
 };
 
 /** Фидбек успешного вложения: что произошло и что делать дальше (issue #12). */
@@ -67,6 +69,7 @@ export function ContainerActionsView({
   onAdd,
   onClose,
   onDetails,
+  onRemove,
 }: ActionsViewProps) {
   if (container.container_kind === CONTAINER_KIND_RPO_GROUP) {
     // Реквизиты «Без тары» ставит система (руководство СИП п. 3.1.2.3), закрытие
@@ -99,6 +102,13 @@ export function ContainerActionsView({
       >
         {t("containers.addItem")}
       </Button>
+      {alreadyInside && (
+        // Отправление в этой ёмкости — можно вернуть (изменение состава, спека
+        // containers: для закрытой ёмкости бэкенд сбросит «ярлык напечатан»)
+        <Button type="button" variant="secondary" onClick={onRemove}>
+          {t("containers.removeItem")}
+        </Button>
+      )}
       {!closed && (
         <Button type="button" variant="secondary" onClick={onClose}>
           {t("containers.close")}
@@ -252,6 +262,9 @@ export function ContainersPanel() {
               onDetails={() => {
                 setDetailsFor(c.id);
                 setDetailsWarning(null);
+              }}
+              onRemove={() => {
+                if (shipment) void removeShipmentFromContainer(c.id, shipment.barcode);
               }}
             />
           }

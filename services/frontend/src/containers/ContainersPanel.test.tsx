@@ -51,6 +51,7 @@ function renderActions(container: Container, current: Shipment | null = shipment
       onAdd={noop}
       onClose={noop}
       onDetails={noop}
+      onRemove={noop}
     />,
   );
 }
@@ -83,6 +84,31 @@ describe("ContainerActionsView — действия по состоянию ём
     const html = renderActions(containerFixture({ id: 4 }), null);
 
     expect(html).toContain("Сначала отсканируйте отправление");
+  });
+
+  it("отправление в этой ёмкости — доступна кнопка «Вернуть из ёмкости» (issue #12)", () => {
+    const container = containerFixture({
+      id: 6,
+      items: [{ barcode: shipment.barcode, weight_g: 19 }],
+    });
+    const html = renderActions(container);
+
+    expect(html).toContain("Вернуть из ёмкости");
+  });
+
+  it("в закрытой ёмкости состав менять можно — «Вернуть» доступна, вложение заблокировано", () => {
+    const container = containerFixture({
+      id: 7,
+      status: "closed",
+      label_printed: true,
+      items: [{ barcode: shipment.barcode, weight_g: 19 }],
+    });
+    const html = renderActions(container);
+
+    // Спека containers: изменение состава закрытой ёмкости возможно —
+    // бэкенд пересчитает вес и сбросит «ярлык напечатан» (перепечатка)
+    expect(html).toContain("Вернуть из ёмкости");
+    expect(html).toContain("Ёмкость закрыта — состав менять нельзя");
   });
 
   it("отправление уже в другой ёмкости — вложение блокируется (решение issue #12)", () => {

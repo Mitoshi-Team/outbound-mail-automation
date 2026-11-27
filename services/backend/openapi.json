@@ -324,6 +324,60 @@
         }
       }
     },
+    "/api/containers/{container_id}/items/{shipment_barcode}": {
+      "delete": {
+        "tags": [
+          "2. Формирование ёмкостей"
+        ],
+        "summary": "Remove Item",
+        "description": "Вернуть отправление из ёмкости (спека containers, «Изменение состава»).\n\nДля закрытой ёмкости состав менять можно (SC-005 шаг 2), но ярлык сбрасывается\nв «не напечатан» — до вывоза требуется повторная печать (сценарий «Состав\nизменён, ярлык не перепечатан»). Вес брутто пересчитывается (BR-015).",
+        "operationId": "remove_item_api_containers__container_id__items__shipment_barcode__delete",
+        "parameters": [
+          {
+            "name": "container_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Container Id"
+            }
+          },
+          {
+            "name": "shipment_barcode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Shipment Barcode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Remove Item Api Containers  Container Id  Items  Shipment Barcode  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/containers/{container_id}/close": {
       "post": {
         "tags": [

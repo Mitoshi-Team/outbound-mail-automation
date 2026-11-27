@@ -413,6 +413,47 @@ async def add_item(
     return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
 
 
+@router.delete("/{container_id}/items/{shipment_barcode}")
+async def remove_item(
+    container_id: int, shipment_barcode: str, session: AsyncSession = Depends(get_session)
+) -> dict:
+    """Вернуть отправление из ёмкости (спека containers, «Изменение состава»).
+
+    Для закрытой ёмкости состав менять можно (SC-005 шаг 2), но ярлык сбрасывается
+    в «не напечатан» — до вывоза требуется повторная печать (сценарий «Состав
+    изменён, ярлык не перепечатан»). Вес брутто пересчитывается (BR-015).
+    """
+    container = await _get_container_locked(container_id, session)
+    if container is None:
+        raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    barcode = shipment_barcode.strip()
+    item = await session.scalar(
+        select(ContainerItem).where(
+            ContainerItem.container_id == container_id,
+            ContainerItem.shipment_barcode == barcode,
+        )
+    )
+    if item is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Отправление {barcode} не найдено в ёмкости №{container_id}",
+        )
+
+    container.weight_g -= item.weight_g
+    was_printed = container.label_printed
+    await session.delete(item)
+    # Состав изменился после печати — ярлык подлежит повторной печати (спека)
+    container.label_printed = False
+    await session.commit()
+    return {
+        "status": "убрано",
+        "container_id": container_id,
+        "weight_g": container.weight_g,
+        # Флаг сбрасывается и для открытой ёмкости — состав другой, старая печать недействительна
+        "label_reprint_required": was_printed,
+    }
+
+
 @router.post("/{container_id}/close")
 async def close_container(container_id: int, session: AsyncSession = Depends(get_session)) -> dict:
     container = await _get_container_locked(container_id, session)

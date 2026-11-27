@@ -42,6 +42,7 @@ const ru = {
   "containers.panelTitle": "Ёмкости исходящей почты",
   "containers.empty": "Ёмкостей пока нет — создайте первую.",
   "containers.addItem": "Вложить отправление",
+  "containers.removeItem": "Вернуть из ёмкости",
   "containers.close": "Закрыть ёмкость",
   "containers.noShipment": "Сначала отсканируйте отправление",
   "containers.closed": "Ёмкость закрыта — состав менять нельзя",

@@ -27,6 +27,12 @@ def create_container(client: TestClient, max_weight_g: int | None = BOX_MAX_WEIG
     return res.json()["id"]
 
 
+def close_container(client: TestClient, container_id: int) -> None:
+    """Закрыть ёмкость (реквизиты полные — create_container их задаёт)."""
+    res = client.post(f"/api/containers/{container_id}/close")
+    assert res.status_code == 200, res.text
+
+
 def test_add_item_within_limit_recalculates_weight(client: TestClient) -> None:
     """Scenario: Лимит не превышен — вложение принято, вес ёмкости пересчитан."""
     container_id = create_container(client)
@@ -161,6 +167,66 @@ def test_add_same_item_to_another_container_rejected(client: TestClient) -> None
     second_container = client.get(f"/api/containers/{second_id}").json()
     assert second_container["items"] == []
     assert second_container["weight_g"] == 0
+
+
+def test_remove_item_from_open_container(client: TestClient) -> None:
+    """Кнопка «Вернуть из ёмкости» (issue #12): удаление из открытой ёмкости
+    возвращает вес и состав (спека containers, «Изменение состава»)."""
+    container_id = create_container(client)
+    payload = {"shipment_barcode": "IN261116000001", "weight_g": 4_000}
+    client.post(f"/api/containers/{container_id}/items", json=payload)
+
+    res = client.delete(f"/api/containers/{container_id}/items/IN261116000001")
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "status": "убрано",
+        "container_id": container_id,
+        "weight_g": 0,
+        "label_reprint_required": False,
+    }
+
+    container = client.get(f"/api/containers/{container_id}").json()
+    assert container["items"] == []
+    assert container["weight_g"] == 0
+
+    # Отправление снова можно вложить (учёт был снят)
+    again = client.post(f"/api/containers/{container_id}/items", json=payload)
+    assert again.status_code == 200, again.text
+
+
+def test_remove_item_from_closed_container_requires_reprint(client: TestClient) -> None:
+    """Сценарий «Изменение состава закрытой ёмкости»: вес пересчитан, ярлык
+    сброшен в «не напечатан» — до вывоза требуется повторная печать (спека)."""
+    container_id = create_container(client)
+    client.post(f"/api/containers/{container_id}/items", json={
+        "shipment_barcode": "IN261116000001", "weight_g": 4_000,
+    })
+    client.post(f"/api/documents/containers/{container_id}/label")
+    close_container(client, container_id)
+    assert client.get(f"/api/containers/{container_id}").json()["label_printed"] is True
+
+    res = client.delete(f"/api/containers/{container_id}/items/IN261116000001")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["weight_g"] == 0
+    assert body["label_reprint_required"] is True
+
+    container = client.get(f"/api/containers/{container_id}").json()
+    assert container["status"] == "closed"
+    assert container["items"] == []
+    assert container["weight_g"] == 0
+    # Напоминание о перепечати: флаг сброшен, панель документов снова
+    # предлагает «Печать ярлыка» до вывоза (сценарий спеки)
+    assert container["label_printed"] is False
+
+
+def test_remove_missing_item_not_found(client: TestClient) -> None:
+    """Удаление не вложенного отправления — 404 с понятным текстом (RT-008)."""
+    container_id = create_container(client)
+
+    res = client.delete(f"/api/containers/{container_id}/items/IN261116000001")
+    assert res.status_code == 404
+    assert "не найдено" in res.json()["detail"]
 
 
 def test_create_container_without_limit_gets_reference_limit(client: TestClient) -> None:

@@ -145,6 +145,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/containers/{container_id}/items/{shipment_barcode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Item
+         * @description Вернуть отправление из ёмкости (спека containers, «Изменение состава»).
+         *
+         *     Для закрытой ёмкости состав менять можно (SC-005 шаг 2), но ярлык сбрасывается
+         *     в «не напечатан» — до вывоза требуется повторная печать (сценарий «Состав
+         *     изменён, ярлык не перепечатан»). Вес брутто пересчитывается (BR-015).
+         */
+        delete: operations["remove_item_api_containers__container_id__items__shipment_barcode__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/containers/{container_id}/close": {
         parameters: {
             query?: never;
@@ -692,6 +716,40 @@ export interface operations {
                 "application/json": components["schemas"]["ItemIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_item_api_containers__container_id__items__shipment_barcode__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                container_id: number;
+                shipment_barcode: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

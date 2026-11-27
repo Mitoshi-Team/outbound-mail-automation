@@ -6,12 +6,13 @@ vi.mock("../shared/api/client", () => ({
     GET: vi.fn().mockResolvedValue({ data: { containers: [], total: 0 } }),
     POST: vi.fn().mockResolvedValue({}),
     PUT: vi.fn().mockResolvedValue({}),
+    DELETE: vi.fn().mockResolvedValue({}),
   },
 }));
 
 import { api } from "../shared/api/client";
 import { useAppStore } from "../store/useAppStore";
-import { createContainer, saveContainerDetails, sendToRpoGroup } from "./containerActions";
+import { createContainer, removeShipmentFromContainer, saveContainerDetails, sendToRpoGroup } from "./containerActions";
 
 // Регрессия по замечанию ревью PR #13 (RT-004): опечатка «10 000» не должна
 // молча создавать ёмкость без лимита; мусорный ввод — ошибка до запроса.
@@ -19,6 +20,7 @@ import { createContainer, saveContainerDetails, sendToRpoGroup } from "./contain
 
 const postMock = vi.mocked(api.POST);
 const putMock = vi.mocked(api.PUT);
+const deleteMock = vi.mocked(api.DELETE);
 
 beforeEach(() => {
   useAppStore.getState().reset();
@@ -188,5 +190,34 @@ describe("sendToRpoGroup — негабарит в виртуальную гру
       shipment_barcode: "IN261116000001",
       weight_g: 503_000,
     });
+  });
+});
+
+describe("removeShipmentFromContainer — «Вернуть из ёмкости» (issue #12)", () => {
+  it("DELETE уходит с ШИ отправления, фидбек вложения сбрасывается", async () => {
+    deleteMock.mockResolvedValueOnce({ data: { status: "убрано" }, error: undefined } as never);
+    useAppStore.getState().setAttachSuccess({ barcode: "IN261116000001", containerId: 3 });
+
+    const ok = await removeShipmentFromContainer(3, "IN261116000001");
+
+    expect(ok).toBe(true);
+    expect(deleteMock).toHaveBeenCalledWith(
+      "/api/containers/{container_id}/items/{shipment_barcode}",
+      { params: { path: { container_id: 3, shipment_barcode: "IN261116000001" } } },
+    );
+    expect(useAppStore.getState().attachSuccess).toBeNull();
+    expect(useAppStore.getState().containerWarning).toBeNull();
+  });
+
+  it("ошибка бэкенда — предупреждение с причиной (RT-008)", async () => {
+    deleteMock.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: "Отправление IN261116000001 не найдено в ёмкости №3" },
+    } as never);
+
+    const ok = await removeShipmentFromContainer(3, "IN261116000001");
+
+    expect(ok).toBe(false);
+    expect(useAppStore.getState().containerWarning?.message).toContain("не найдено в ёмкости №3");
   });
 });
