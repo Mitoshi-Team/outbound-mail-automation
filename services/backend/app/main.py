@@ -58,9 +58,12 @@ app.include_router(documents.router)
 
 
 @app.get("/health")
+@app.get("/api/health")
 async def health() -> dict:
     # Сигнал неготовности схемы (ревью PR #19): сервис жив, но миграция не
-    # прошла — эксплуатация видит это без копания в логах
+    # прошла — эксплуатация видит это без копания в логах.
+    # /api/health — тот же сигнал через прокси фронта (nginx /api → backend,
+    # issue #12): ошибка на стыке модулей → баннер с причиной, а не белый экран
     return {
         "status": "ok",
         "service": "backend",

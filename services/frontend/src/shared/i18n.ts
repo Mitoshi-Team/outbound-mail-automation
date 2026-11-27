@@ -3,6 +3,18 @@
 // языка словарь выносится в ru.ts/en.ts, вызовы t(key) не меняются.
 
 const ru = {
+  // Маршрут оператора и стык фронт↔бэк (issue #12)
+  "shell.stepsNav": "Маршрут оператора",
+  "shell.step.registration": "Шаг 1. Регистрация и проверка",
+  "shell.step.containers": "Шаг 2. Ёмкости и вложение",
+  "shell.step.documents": "Шаг 3. Документы и вывоз",
+  "shell.step.recommended": "текущий шаг",
+  "shell.health.down": "Сервис недоступен — проверьте соединение и повторите",
+  "shell.health.db": "Сервис отвечает, но база данных ещё не готова",
+  "shell.health.retry": "Повторить проверку",
+  "shell.errorBoundary": "Ошибка интерфейса — работа остановлена",
+  "shell.errorBoundary.retry": "Продолжить работу",
+
   "registration.notFound": "не найдено",
   "registration.retryScan": "Проверьте номер на этикетке и повторите скан.",
   "registration.manual.open": "Ввести данные вручную",

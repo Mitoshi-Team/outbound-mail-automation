@@ -14,6 +14,7 @@
 ### Impact
 
 - Спеки всех способностей (сквозной сценарий SC-001).
-- Фронт: `services/frontend/src/shell/AppShell.tsx` (маршрутизация), `docker-compose.yml`.
+- Фронт: `services/frontend/src/shell/AppShell.tsx` (маршрутизация), `services/frontend/src/shared/types.ts` (словарь статусов), `docker-compose.yml`.
+- Бэкенд: `services/backend/app/main.py` — алиас `GET /api/health` для проверки стыка через прокси фронта.
 - Спек-дельт нет: change связывает реализованные требования.
 - Берётся в работу после #7, #8, #9, #10, #11 (блокеры в issue).

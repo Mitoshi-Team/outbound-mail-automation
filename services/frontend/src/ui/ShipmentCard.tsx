@@ -2,12 +2,21 @@ import type { Shipment } from "../shared/types";
 import { t } from "../shared/i18n";
 import { StatusChip } from "./StatusChip";
 
-export function ShipmentCard({ shipment }: { shipment: Shipment }) {
+type Props = {
+  shipment: Shipment;
+  /**
+   * Статус конвейера для чипа (issue #12): регистрация передаёт вычисленный
+   * из store единый статус; по умолчанию — исходный статус бэкенда.
+   */
+  status?: string;
+};
+
+export function ShipmentCard({ shipment, status }: Props) {
   return (
     <section className="postal-ticket" aria-label="Карточка отправления">
       <header>
         <div><small>ШИ отправления</small><h3>{shipment.barcode}</h3></div>
-        <StatusChip status={shipment.status} />
+        <StatusChip status={status ?? shipment.status} />
       </header>
       <dl className="ticket-facts">
         <div><dt>Вид отправления</dt><dd>{shipment.mail_kind}</dd></div>

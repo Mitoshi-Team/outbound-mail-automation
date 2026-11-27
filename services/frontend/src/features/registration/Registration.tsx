@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { SHIPMENT_SEARCH_FOCUS_KEY } from "../../shared/constants";
 import { t } from "../../shared/i18n";
+import { shipmentPipelineStatus } from "../../shared/pipelineStatus";
 import { useAppStore } from "../../store/useAppStore";
 import { Button, SearchBar, ShipmentCard, StatusChip, WarningBanner } from "../../ui";
 import { DemoLabel } from "./DemoLabel";
@@ -11,8 +12,11 @@ import "./registration.css";
 export function Registration() {
   const [barcode, setBarcode] = useState("");
   const [manualOpen, setManualOpen] = useState(false);
-  const { shipment, shipmentError, shipmentErrorKind, shipmentLoading, setShipment } = useAppStore();
+  const { shipment, containers, shipmentError, shipmentErrorKind, shipmentLoading, setShipment } =
+    useAppStore();
   const notFound = shipmentErrorKind === "not_found";
+  // Единый статус конвейера (issue #12): найдено → вложено → документы готовы
+  const pipelineStatus = shipment ? shipmentPipelineStatus(shipment, containers) : null;
 
   function edit(value: string) {
     setBarcode(value);
@@ -40,7 +44,11 @@ export function Registration() {
       </div>
       <DemoLabel busy={shipmentLoading} onScan={scan} />
       <span role="status" className="sr-only">
-        {shipment ? `Отправление ${shipment.barcode}: ${shipment.status}` : shipmentLoading ? "Идёт поиск" : ""}
+        {shipment && pipelineStatus
+          ? `Отправление ${shipment.barcode}: ${pipelineStatus}`
+          : shipmentLoading
+            ? "Идёт поиск"
+            : ""}
       </span>
       {shipmentError && <div id="scan-error">
         <WarningBanner tone={shipmentErrorKind === "validation" ? "warning" : "error"}>
@@ -63,7 +71,7 @@ export function Registration() {
         )}
       </div>}
       {notFound && manualOpen && <ManualShipmentForm barcode={barcode.trim()} />}
-      {shipment && <ShipmentCard shipment={shipment} />}
+      {shipment && pipelineStatus && <ShipmentCard shipment={shipment} status={pipelineStatus} />}
     </section>
   );
 }

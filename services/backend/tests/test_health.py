@@ -16,6 +16,13 @@ def test_health_ok() -> None:
     assert res.json() == {"status": "ok", "service": "backend", "schema": schema_state["state"]}
 
 
+def test_health_alias_behind_proxy() -> None:
+    """Issue #12: /api/health — тот же сигнал через прокси фронта (nginx /api)."""
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "service": "backend", "schema": schema_state["state"]}
+
+
 def test_schema_state_ready_after_successful_migration(tmp_path) -> None:
     """Ревью PR #19: успешная миграция → схема готова (сигнал в /health).
     Индекс инварианта проверен в test_db_migration; здесь — сигнал состояния."""
@@ -37,5 +44,10 @@ def test_openapi_available() -> None:
     res = client.get("/openapi.json")
     assert res.status_code == 200
     schema = res.json()
-    assert set(schema["paths"]) >= {"/health", "/api/shipments/{barcode}", "/api/containers"}
+    assert set(schema["paths"]) >= {
+        "/health",
+        "/api/health",
+        "/api/shipments/{barcode}",
+        "/api/containers",
+    }
     assert "вымышленные" in schema["info"]["description"]  # BR-014

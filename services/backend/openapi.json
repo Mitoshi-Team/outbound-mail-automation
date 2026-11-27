@@ -158,7 +158,7 @@
           "2. Формирование ёмкостей"
         ],
         "summary": "Ensure Rpo Group",
-        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.\nРуководство СИП п. 3.1.2.3: вид вложения «С рег. отправлениями»,\nмодель тары «Без тары» ставится системой.",
+        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.\nГонку параллельных запросов ловит partial unique index в БД. Руководство\nСИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»\nставится системой.",
         "operationId": "ensure_rpo_group_api_containers_rpo_group_post",
         "responses": {
           "200": {
@@ -222,7 +222,7 @@
           "2. Формирование ёмкостей"
         ],
         "summary": "Update Container Details",
-        "description": "Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).",
+        "description": "Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).\n\nСмена вида вложения/вида ёмкости/модели тары НЕ удаляет вложения: руководство\nСИП (п. 3.1.2 «Смена вида вложения») требует удалять, но поведение не покрыто\nзадачей — вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).",
         "operationId": "update_container_details_api_containers__container_id__details_put",
         "parameters": [
           {
@@ -573,6 +573,26 @@
               "text/html": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Api Health Get"
                 }
               }
             }
