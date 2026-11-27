@@ -79,6 +79,18 @@ describe("useAppStore (RB-005, каркас рабочего места)", () =>
     expect(useAppStore.getState().activeModule).toBe("documents");
   });
 
+  it("setAttachSuccess хранит фидбек вложения, новый скан его сбрасывает (issue #12)", () => {
+    useAppStore.getState().setAttachSuccess({ barcode: "IN261116000001", containerId: 2 });
+
+    expect(useAppStore.getState().attachSuccess).toEqual({
+      barcode: "IN261116000001",
+      containerId: 2,
+    });
+
+    useAppStore.getState().setShipment(null);
+    expect(useAppStore.getState().attachSuccess).toBeNull();
+  });
+
   it("setBackendState хранит причину только при недоступности (issue #12)", () => {
     useAppStore.getState().setBackendState("down", "Сервис недоступен");
 

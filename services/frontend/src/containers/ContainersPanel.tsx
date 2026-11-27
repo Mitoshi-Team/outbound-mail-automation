@@ -3,7 +3,7 @@ import { useState } from "react";
 import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container, Shipment } from "../shared/types";
-import { useAppStore } from "../store/useAppStore";
+import { useAppStore, type AttachSuccess } from "../store/useAppStore";
 import { Button, ContainerCard, Input, Modal, WarningBanner } from "../ui";
 import {
   addShipmentToContainer,
@@ -34,10 +34,25 @@ const DIRECTION_OPTIONS = [
 type ActionsViewProps = {
   container: Container;
   shipment: Shipment | null;
+  /** Отправление уже вложено в какую-то ёмкость (запрет двойного учёта, issue #12) */
+  attached: boolean;
   onAdd: () => void;
   onClose: () => void;
   onDetails: () => void;
 };
+
+/** Фидбек успешного вложения: что произошло и что делать дальше (issue #12). */
+export function AttachSuccessView({ info }: { info: AttachSuccess | null }) {
+  if (!info) return null;
+  return (
+    <WarningBanner tone="info">
+      <div>
+        {t("containers.attach.success")} №{info.containerId} ({info.barcode})
+      </div>
+      <div>{t("containers.attach.next")}</div>
+    </WarningBanner>
+  );
+}
 
 /**
  * Действия по ёмкости в зависимости от её состояния (RS-012 в UI, замечание
@@ -48,6 +63,7 @@ type ActionsViewProps = {
 export function ContainerActionsView({
   container,
   shipment,
+  attached,
   onAdd,
   onClose,
   onDetails,
@@ -61,13 +77,16 @@ export function ContainerActionsView({
   const alreadyInside =
     shipment != null && container.items.some((i) => i.barcode === shipment.barcode);
   // Вложение блокируется по состоянию (дублирует проверки бэкенда, DoD issue #9):
+  // двойной учёт запрещён и в этой, и в любой другой ёмкости (решение issue #12)
   const disabledReason = !shipment
     ? t("containers.noShipment")
     : container.status !== CONTAINER_STATUS.OPEN
       ? t("containers.closed")
       : alreadyInside
         ? t("containers.alreadyInside")
-        : null;
+        : attached
+          ? t("containers.attachedElsewhere")
+          : null;
   const closed = container.status !== CONTAINER_STATUS.OPEN;
 
   return (
@@ -101,6 +120,12 @@ export function ContainersPanel() {
   const containers = useAppStore((s) => s.containers);
   const shipment = useAppStore((s) => s.shipment);
   const warning = useAppStore((s) => s.containerWarning);
+  const attachSuccess = useAppStore((s) => s.attachSuccess);
+  // Отправление уже вложено хотя бы в одну ёмкость — двойной учёт запрещён
+  // (решение issue #12: бэкенд отклоняет 409, UI блокирует кнопку)
+  const shipmentAttached =
+    shipment != null &&
+    containers.some((c) => c.items.some((i) => i.barcode === shipment.barcode));
 
   const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
   const [kind, setKind] = useState(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
@@ -197,6 +222,8 @@ export function ContainersPanel() {
         </WarningBanner>
       )}
 
+      {attachSuccess && <AttachSuccessView info={attachSuccess} />}
+
       {warning && (
         <WarningBanner tone="warning">
           <div>{warning.message}</div>
@@ -219,6 +246,7 @@ export function ContainersPanel() {
             <ContainerActionsView
               container={c}
               shipment={shipment}
+              attached={shipmentAttached}
               onAdd={() => void addShipmentToContainer(c.id)}
               onClose={() => requestClose(c.id)}
               onDetails={() => {

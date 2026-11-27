@@ -367,19 +367,21 @@ async def add_item(
     # только лимит массы (BR-003), статус закрытия и дубликаты (RS-012).
 
     barcode = payload.shipment_barcode.strip()
-    # Контроль дубликатов (спека identification): повторный ШИ не учитывается дважды.
-    # Проверка до вложения даёт понятный текст; гонку одновременных запросов ловит
-    # UniqueConstraint на (container_id, shipment_barcode) — IntegrityError ниже (RS-012).
+    # Контроль дубликатов (спека identification): отправление учитывается один раз —
+    # оно физически в одной ёмкости. Решение инженера (issue #12, закрыло открытый
+    # вопрос из llm-wiki/decisions.md): ШИ уже в ДРУГОЙ ёмкости → вложение отклоняется,
+    # «перемещение» не реализуем. Проверка до вложения даёт понятный текст; гонку
+    # одновременных запросов ловит UniqueConstraint на (container_id, shipment_barcode)
+    # — IntegrityError ниже (RS-012).
     existing = await session.scalar(
-        select(ContainerItem.id).where(
-            ContainerItem.container_id == container_id,
+        select(ContainerItem.container_id).where(
             ContainerItem.shipment_barcode == barcode,
         )
     )
     if existing is not None:
         raise HTTPException(
             status_code=409,
-            detail=f"Отправление {barcode} уже вложено в ёмкость №{container_id} — повторный учёт запрещён",
+            detail=f"Отправление {barcode} уже вложено в ёмкость №{existing} — повторный учёт запрещён",
         )
 
     new_weight = container.weight_g + payload.weight_g
@@ -406,7 +408,7 @@ async def add_item(
         await session.rollback()
         raise HTTPException(
             status_code=409,
-            detail=f"Отправление {barcode} уже вложено в ёмкость №{container_id} — повторный учёт запрещён",
+            detail=f"Отправление {barcode} уже вложено в ёмкость — повторный учёт запрещён",
         ) from None
     return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
 

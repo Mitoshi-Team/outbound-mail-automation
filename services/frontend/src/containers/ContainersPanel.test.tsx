@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { Container, Shipment } from "../shared/types";
-import { ContainersPanel, ContainerActionsView } from "./ContainersPanel";
+import { AttachSuccessView, ContainersPanel, ContainerActionsView } from "./ContainersPanel";
 
 // Замечание ревью PR #19 (RS-012 в UI): действия панели следуют фактическому
 // состоянию ёмкости — закрытая не предлагает повторное закрытие, у группы РПО
@@ -42,11 +42,12 @@ function containerFixture(partial: Partial<Container> & Pick<Container, "id">): 
   };
 }
 
-function renderActions(container: Container, current: Shipment | null = shipment): string {
+function renderActions(container: Container, current: Shipment | null = shipment, attached = false): string {
   return renderToStaticMarkup(
     <ContainerActionsView
       container={container}
       shipment={current}
+      attached={attached}
       onAdd={noop}
       onClose={noop}
       onDetails={noop}
@@ -82,6 +83,34 @@ describe("ContainerActionsView — действия по состоянию ём
     const html = renderActions(containerFixture({ id: 4 }), null);
 
     expect(html).toContain("Сначала отсканируйте отправление");
+  });
+
+  it("отправление уже в другой ёмкости — вложение блокируется (решение issue #12)", () => {
+    const html = renderActions(
+      containerFixture({ id: 5 }),
+      shipment,
+      true, // attached: ШИ уже в какой-то ёмкости
+    );
+
+    expect(html).toContain("Отправление уже вложено в другую ёмкость");
+  });
+});
+
+describe("AttachSuccessView — фидбек «что дальше» после вложения (issue #12)", () => {
+  it("баннер с ёмкостью, ШИ и подсказкой следующего шага", () => {
+    const html = renderToStaticMarkup(
+      <AttachSuccessView info={{ barcode: "IN261116000001", containerId: 2 }} />,
+    );
+
+    expect(html).toContain("Отправление вложено в ёмкость №2 (IN261116000001)");
+    expect(html).toContain("Дальше: заполните реквизиты и закройте ёмкость");
+    expect(html).toContain('role="alert"');
+  });
+
+  it("без успешного вложения баннер не рендерится", () => {
+    const html = renderToStaticMarkup(<AttachSuccessView info={null} />);
+
+    expect(html).toBe("");
   });
 });
 

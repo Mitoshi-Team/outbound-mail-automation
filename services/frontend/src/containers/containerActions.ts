@@ -87,7 +87,7 @@ export async function addItemToContainer(
   containerId: number,
   shipment: Shipment,
 ): Promise<boolean> {
-  const { setContainerWarning } = useAppStore.getState();
+  const { setContainerWarning, setAttachSuccess } = useAppStore.getState();
 
   const { error } = await api.POST("/api/containers/{container_id}/items", {
     params: { path: { container_id: containerId } },
@@ -95,9 +95,12 @@ export async function addItemToContainer(
   });
   if (error === undefined) {
     setContainerWarning(null);
+    // Фидбек «что дальше» (issue #12): вложено — подсказка про закрытие и ярлык
+    setAttachSuccess({ barcode: shipment.barcode, containerId });
     await loadContainers();
     return true;
   }
+  setAttachSuccess(null);
   setContainerWarning({
     message: extractDetail(error),
     containerId,

@@ -141,6 +141,28 @@ def test_add_same_item_twice_rejected_once_counted(client: TestClient) -> None:
     assert container["weight_g"] == 4_000
 
 
+def test_add_same_item_to_another_container_rejected(client: TestClient) -> None:
+    """Регрессия (RT-004, правка инженера issue #12): одно отправление нельзя
+    вложить в ДВЕ ёмкости — физически оно в одной. Решение: вложение отклоняется
+    с указанием ёмкости, «перемещение» не реализуем (см. llm-wiki/decisions.md).
+    """
+    first_id = create_container(client)
+    second_id = create_container(client)
+    payload = {"shipment_barcode": "IN261116000001", "weight_g": 4_000}
+
+    first = client.post(f"/api/containers/{first_id}/items", json=payload)
+    assert first.status_code == 200, first.text
+
+    second = client.post(f"/api/containers/{second_id}/items", json=payload)
+    assert second.status_code == 409
+    assert f"уже вложено в ёмкость №{first_id}" in second.json()["detail"]
+
+    # Вторая ёмкость не изменилась
+    second_container = client.get(f"/api/containers/{second_id}").json()
+    assert second_container["items"] == []
+    assert second_container["weight_g"] == 0
+
+
 def test_create_container_without_limit_gets_reference_limit(client: TestClient) -> None:
     """BR-003: лимит не задан — подставляется справочный по виду тары,
     ёмкость «без лимита» для физической тары не создаётся."""

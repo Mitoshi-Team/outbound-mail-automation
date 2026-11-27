@@ -22,6 +22,12 @@ export interface ContainerWarning {
   itemWeightG: number;
 }
 
+/** Успешное вложение — фидбек оператору с подсказкой следующего шага (issue #12). */
+export interface AttachSuccess {
+  barcode: string;
+  containerId: number;
+}
+
 interface AppState {
   /** Проверенное отправление (результат шага «Идентификация и проверка») */
   shipment: Shipment | null;
@@ -35,6 +41,8 @@ interface AppState {
   containers: Container[];
   /** Отказ вложения (SC-005): причина + данные для подсказки другой ёмкости */
   containerWarning: ContainerWarning | null;
+  /** Успешное вложение: куда вложено + подсказка «что дальше» (issue #12) */
+  attachSuccess: AttachSuccess | null;
   /** Активный модуль рабочего места — шаг маршрута оператора SC-001 (issue #12) */
   activeModule: AppModule;
   /** Доступность бэкенда (проверка /health, issue #12: ошибка на стыке → баннер) */
@@ -47,6 +55,7 @@ interface AppState {
   setShipmentLoading: (loading: boolean) => void;
   setContainers: (containers: Container[]) => void;
   setContainerWarning: (warning: ContainerWarning | null) => void;
+  setAttachSuccess: (success: AttachSuccess | null) => void;
   setActiveModule: (module: AppModule) => void;
   setBackendState: (state: BackendState, reason?: string | null) => void;
   reset: () => void;
@@ -59,17 +68,26 @@ export const useAppStore = create<AppState>((set) => ({
   shipmentLoading: false,
   containers: [],
   containerWarning: null,
+  attachSuccess: null,
   activeModule: "registration",
   backendState: "unknown",
   backendReason: null,
 
   setShipment: (shipment) =>
-    set({ shipment, shipmentError: null, shipmentErrorKind: null, shipmentLoading: false }),
+    set({
+      shipment,
+      shipmentError: null,
+      shipmentErrorKind: null,
+      shipmentLoading: false,
+      // Новый скан — предыдущее вложение больше не «текущее» действие (issue #12)
+      attachSuccess: null,
+    }),
   setShipmentError: (message, kind = message ? "error" : null) =>
     set({ shipmentError: message, shipmentErrorKind: message ? kind : null }),
   setShipmentLoading: (shipmentLoading) => set({ shipmentLoading }),
   setContainers: (containers) => set({ containers }),
   setContainerWarning: (containerWarning) => set({ containerWarning }),
+  setAttachSuccess: (attachSuccess) => set({ attachSuccess }),
   setActiveModule: (activeModule) => set({ activeModule }),
   setBackendState: (backendState, reason = null) =>
     set({ backendState, backendReason: backendState === "down" ? reason : null }),
@@ -81,6 +99,7 @@ export const useAppStore = create<AppState>((set) => ({
       shipmentLoading: false,
       containers: [],
       containerWarning: null,
+      attachSuccess: null,
       activeModule: "registration",
       backendState: "unknown",
       backendReason: null,
