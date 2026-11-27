@@ -1,3 +1,5 @@
+from dataclasses import dataclass, field
+
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
@@ -6,35 +8,61 @@ from app.config import get_settings
 engine = create_async_engine(get_settings().database_url, echo=False)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
+# Состояние схемы БД — сигнал для эксплуатации (ревью PR #19: миграция молча
+# падала на дублях, /health продолжал отвечать ok, схема оставалась старой).
+# unknown — миграция ещё не выполнялась (модуль импортирован без старта);
+# ready — миграция прошла; not_ready — миграция не удалась, сервис работает,
+# но схему нельзя считать актуальной.
+schema_state: dict[str, str | None] = {"state": "unknown", "error": None}
+
+
+@dataclass
+class SchemaMigrationResult:
+    """Итог миграции: добавленные колонки, разобранные дубли, состояние индекса."""
+
+    added_columns: list[str] = field(default_factory=list)
+    merged_rpo_duplicates: int = 0
+    index_ready: bool = False
+
+
 # create_all не добавляет колонки к уже существующим таблицам; alembic для
-# прототипа избыточен (RS-003) — колонки change #11 добавляем идемпотентно.
+# прототипа избыточен (RS-003) — колонки change #11/#10 добавляем идемпотентно.
 # Формат: (таблица, колонка, DDL-тип). SQL пишем только из этих констант —
 # без интерполяции пользовательского ввода (RSec-004).
 _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "barcode", "VARCHAR(16)"),
     ("containers", "direction", "VARCHAR(255)"),
     ("containers", "label_printed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    # Реквизиты ёмкости change #10 (спека containers, «Реквизиты ёмкости»)
+    ("containers", "content_kind", "VARCHAR(50)"),
+    ("containers", "tara_weight_g", "BIGINT NOT NULL DEFAULT 0"),
 ]
 
 
-async def ensure_schema_columns(target_engine: AsyncEngine) -> None:
-    """Идемпотентная добавка новых колонок к существующим таблицам + бэкфилл ШИ ёмкостей."""
+async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationResult:
+    """Идемпотентная миграция: новые колонки, бэкфилл ШИ, разбор дублей групп
+    РПО и уникальный индекс инварианта (RS-012)."""
     from app.routers.containers import generate_container_barcode
 
+    result = SchemaMigrationResult()
     async with target_engine.begin() as conn:
 
-        def _existing(sync_conn) -> dict[str, set[str]]:
+        def _existing(sync_conn) -> tuple[dict[str, set[str]], set[str]]:
             inspector = inspect(sync_conn)
-            return {
+            tables = set(inspector.get_table_names())
+            columns = {
                 table: {c["name"] for c in inspector.get_columns(table)}
                 for table, _, _ in _COLUMNS_TO_ADD
-                if table in inspector.get_table_names()
+                if table in tables
             }
+            return columns, tables
 
-        existing = await conn.run_sync(_existing)
+        existing, all_tables = await conn.run_sync(_existing)
         for table, column, ddl in _COLUMNS_TO_ADD:
-            if column not in existing.get(table, set()):
+            # Миграция патчит только существующие таблицы — новые создаёт create_all
+            if table in existing and column not in existing[table]:
                 await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+                result.added_columns.append(f"{table}.{column}")
 
         # Бэкфилл ШИ существующих ёмкостей: у строк до миграции barcode IS NULL —
         # их ярлык печатался бы с «—» вместо ШИ (замечание ревью PR #15). ШИ
@@ -51,6 +79,62 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> None:
                     text("UPDATE containers SET barcode = :bc WHERE id = :id"),
                     {"bc": generate_container_barcode(container_id), "id": container_id},
                 )
+
+            containers_columns = existing.get("containers", set())
+            if {"container_kind", "status"} <= containers_columns and "container_items" in all_tables:
+                # RS-012 (ревью PR #19): индекс инварианта «открытая группа РПО
+                # одна» нельзя построить, пока в старой БД есть дубли — попытка
+                # валила всю миграцию (колонки откатывались), а /health молчал.
+                # Дубли разбираем ДО создания индекса без потери данных:
+                # вложения дублей переносятся в старшую группу, вес пересчитывается,
+                # опустевшие дубли удаляются.
+                duplicate_rows = (
+                    await conn.execute(
+                        text(
+                            "SELECT id FROM containers "
+                            "WHERE container_kind = 'группа РПО' AND status = 'open' "
+                            "ORDER BY id"
+                        )
+                    )
+                ).scalars().all()
+                if len(duplicate_rows) > 1:
+                    keeper_id, *extra_ids = duplicate_rows
+                    placeholders = ", ".join(f":id{i}" for i in range(len(extra_ids)))
+                    params = {f"id{i}": value for i, value in enumerate(extra_ids)}
+                    await conn.execute(
+                        text(
+                            f"UPDATE container_items SET container_id = :keeper "
+                            f"WHERE container_id IN ({placeholders})"
+                        ),
+                        {"keeper": keeper_id, **params},
+                    )
+                    await conn.execute(
+                        text(f"DELETE FROM containers WHERE id IN ({placeholders})"),
+                        params,
+                    )
+                    await conn.execute(
+                        text(
+                            "UPDATE containers SET weight_g = "
+                            "(SELECT COALESCE(SUM(weight_g), 0) FROM container_items "
+                            "WHERE container_id = :keeper) + tara_weight_g "
+                            "WHERE id = :keeper"
+                        ),
+                        {"keeper": keeper_id},
+                    )
+                    result.merged_rpo_duplicates = len(extra_ids)
+
+                await conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_open_rpo_group "
+                        "ON containers (container_kind) "
+                        "WHERE container_kind = 'группа РПО' AND status = 'open'"
+                    )
+                )
+                result.index_ready = True
+
+    schema_state["state"] = "ready"
+    schema_state["error"] = None
+    return result
 
 
 async def get_session() -> AsyncSession:

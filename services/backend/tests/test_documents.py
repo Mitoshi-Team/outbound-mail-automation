@@ -26,9 +26,17 @@ def create_container(
     kind: str = "ящик",
     category: str = "заказная",
 ) -> int:
+    # Реквизиты заданы сразу: закрытие требует полные обязательные реквизиты
+    # (спека containers, change #10)
     res = client.post(
         "/api/containers",
-        json={"category": category, "container_kind": kind, "direction": direction},
+        json={
+            "category": category,
+            "container_kind": kind,
+            "direction": direction,
+            "content_kind": "С рег. отправлениями",
+            "tara_model": "П-II-01",
+        },
     )
     assert res.status_code == 200, res.text
     return res.json()["id"]
@@ -96,7 +104,7 @@ def test_label_contains_all_required_fields(client: TestClient, session_factory)
     assert container_barcode in html  # ШИ ёмкости
     assert "Москва 101000" in html  # направление
     assert "7000" in html  # вес брутто (тара + вложения)
-    assert "заказная" in html  # вид вложения (категория)
+    assert "С рег. отправлениями" in html  # вид вложения — реквизит ёмкости (BR-015)
     assert "1-й класс" in html  # отметка по составу (BR-009)
     assert WATERMARK_TEXT not in html  # первичная печать — без водяного знака
 

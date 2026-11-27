@@ -5,18 +5,20 @@ vi.mock("../shared/api/client", () => ({
   api: {
     GET: vi.fn().mockResolvedValue({ data: { containers: [], total: 0 } }),
     POST: vi.fn().mockResolvedValue({}),
+    PUT: vi.fn().mockResolvedValue({}),
   },
 }));
 
 import { api } from "../shared/api/client";
 import { useAppStore } from "../store/useAppStore";
-import { createContainer } from "./containerActions";
+import { createContainer, saveContainerDetails, sendToRpoGroup } from "./containerActions";
 
 // Регрессия по замечанию ревью PR #13 (RT-004): опечатка «10 000» не должна
 // молча создавать ёмкость без лимита; мусорный ввод — ошибка до запроса.
 // Спека: openspec/specs/containers, «Реквизиты ёмкости» (вес/лимит).
 
 const postMock = vi.mocked(api.POST);
+const putMock = vi.mocked(api.PUT);
 
 beforeEach(() => {
   useAppStore.getState().reset();
@@ -33,7 +35,7 @@ describe("createContainer — валидация лимита массы (RS-011
 
     expect(ok).toBe(true);
     expect(postMock).toHaveBeenCalledWith("/api/containers", {
-      body: { category: "заказная", container_kind: "ящик", weight_g: 0, max_weight_g: 10_000 },
+      body: { category: "заказная", container_kind: "ящик", tara_weight_g: 0, max_weight_g: 10_000 },
     });
   });
 
@@ -64,4 +66,127 @@ describe("createContainer — валидация лимита массы (RS-011
       expect(useAppStore.getState().containerWarning?.message).toContain("Лимит массы");
     },
   );
+});
+
+describe("saveContainerDetails — реквизиты ёмкости (change #10, RS-011)", () => {
+  const details = {
+    content_kind: "С рег. отправлениями",
+    category: "заказная",
+    container_kind: "ящик",
+    tara_model: "П-II-01",
+    tara_number: "00417731",
+    seal_number: "543210",
+  };
+
+  it("полные реквизиты с массой тары уходят в PUT details", async () => {
+    const failure = await saveContainerDetails(3, { ...details, tara_weight_raw: "500" });
+
+    expect(failure).toBeNull();
+    expect(putMock).toHaveBeenCalledWith("/api/containers/{container_id}/details", {
+      params: { path: { container_id: 3 } },
+      body: { ...details, tara_weight_g: 500 },
+    });
+  });
+
+  it("пустая масса тары — поле не отправляется (не менять)", async () => {
+    await saveContainerDetails(3, { ...details, tara_weight_raw: " " });
+
+    const calls = putMock.mock.calls as unknown as [string, { body: Record<string, unknown> }][];
+    expect(calls[0][1].body).not.toHaveProperty("tara_weight_g");
+  });
+
+  it.each(["abc", "1.5", "-100"])(
+    "мусорная масса тары «%s» — ошибка до запроса (RS-011)",
+    async (raw) => {
+      const failure = await saveContainerDetails(3, { ...details, tara_weight_raw: raw });
+
+      expect(failure).toContain("Масса тары");
+      expect(putMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("отказ бэкенда возвращается текстом для баннера в модалке", async () => {
+    putMock.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: "Ёмкость закрыта — состав менять нельзя" },
+    } as never);
+
+    const failure = await saveContainerDetails(3, { ...details, tara_weight_raw: "500" });
+    expect(failure).toBe("Ёмкость закрыта — состав менять нельзя");
+  });
+});
+
+describe("sendToRpoGroup — негабарит в виртуальную группу (BR-004, SC-010)", () => {
+  it("переиспользует открытую группу и вкладывает отправление (RS-012)", async () => {
+    postMock
+      .mockResolvedValueOnce({
+        data: { id: 5, container_kind: "группа РПО", items: [] },
+        error: undefined,
+      } as never)
+      .mockResolvedValueOnce({ data: {}, error: undefined } as never);
+    useAppStore.getState().setShipment({
+      barcode: "IN261116000001",
+      mail_kind: "Посылка",
+      weight_g: 503_000,
+      short_name: null,
+      category: null,
+      delivery_method: null,
+      origin_flag: null,
+      oversize: true,
+      status: "найдено",
+    });
+
+    await sendToRpoGroup();
+
+    const posts = postMock.mock.calls as unknown as [string, unknown][];
+    expect(posts[0][0]).toBe("/api/containers/rpo-group");
+    expect(posts[1][0]).toBe("/api/containers/{container_id}/items");
+  });
+
+  it("без проверенного отправления — ничего не отправляется", async () => {
+    await sendToRpoGroup();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it("регрессия ревью PR #19 (RS-014): скан нового ШИ, пока создаётся группа, не подменяет вложение", async () => {
+    // Ответ группы задержан — в этот промежуток оператор сканирует следующее отправление
+    let releaseGroup!: (value: unknown) => void;
+    postMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseGroup = resolve;
+        }) as never,
+    );
+    postMock.mockResolvedValueOnce({ data: {}, error: undefined } as never);
+
+    const original = {
+      barcode: "IN261116000001",
+      mail_kind: "Посылка",
+      weight_g: 503_000,
+      short_name: null,
+      category: null,
+      delivery_method: null,
+      origin_flag: null,
+      oversize: true,
+      status: "найдено",
+    };
+    useAppStore.getState().setShipment(original);
+
+    const pending = sendToRpoGroup();
+    useAppStore.getState().setShipment({
+      ...original,
+      barcode: "IN261116000002",
+      weight_g: 19,
+      oversize: false,
+    });
+    releaseGroup({ data: { id: 5, container_kind: "группа РПО", items: [] }, error: undefined });
+    await pending;
+
+    // В группу вложено ИСХОДНОЕ отправление, а не отсканированное следом
+    const posts = postMock.mock.calls as unknown as [string, { body: Record<string, unknown> }][];
+    expect(posts[1][1].body).toEqual({
+      shipment_barcode: "IN261116000001",
+      weight_g: 503_000,
+    });
+  });
 });

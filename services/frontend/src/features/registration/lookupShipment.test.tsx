@@ -22,6 +22,7 @@ const sampleShipment: Shipment = {
   category: "С объявленной ценностью",
   delivery_method: "Наземный",
   origin_flag: "Возврат",
+  oversize: false,
   status: "найдено",
 };
 

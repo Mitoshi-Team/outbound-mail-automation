@@ -1,4 +1,5 @@
 import type { Shipment } from "../shared/types";
+import { t } from "../shared/i18n";
 import { StatusChip } from "./StatusChip";
 
 export function ShipmentCard({ shipment }: { shipment: Shipment }) {
@@ -18,6 +19,9 @@ export function ShipmentCard({ shipment }: { shipment: Shipment }) {
         <dt>Пересылка</dt><dd>{shipment.delivery_method ?? "—"}</dd>
         <dt>Наименование</dt><dd>{shipment.short_name ?? "—"}</dd>
       </dl>
+      {shipment.oversize && (
+        <p role="note"><strong>{t("shipments.oversizeBadge")}</strong></p>
+      )}
     </section>
   );
 }

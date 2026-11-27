@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ShipmentOut(BaseModel):
@@ -13,6 +13,8 @@ class ShipmentOut(BaseModel):
     category: str | None = None
     delivery_method: str | None = None
     origin_flag: str | None = None
+    # BR-004: негабарит — тяжелее лимита любой физической тары (спека containers)
+    oversize: bool = False
     status: str
 
 
@@ -32,14 +34,34 @@ class ContainerOut(BaseModel):
     direction: str | None = None
     category: str
     container_kind: str
+    # Вид вложения — реквизит ёмкости (спека containers); до закрытия может быть не задан
+    content_kind: str | None = None
     tara_model: str | None = None
     tara_number: str | None = None
     seal_number: str | None = None
+    # Масса тары; weight_g — брутто (тара + вложения, BR-015)
+    tara_weight_g: int = 0
     weight_g: int
     max_weight_g: int | None = None
     status: str
     label_printed: bool = False
     items: list[ContainerItemOut] = []
+
+
+class ContainerDetailsIn(BaseModel):
+    """Реквизиты ёмкости (спека containers, «Реквизиты ёмкости»).
+
+    Частичное обновление: None — поле не меняется; обязательность состава
+    проверяется на закрытии, не здесь (оператор наполняет реквизиты постепенно).
+    """
+
+    content_kind: str | None = None
+    category: str | None = None
+    container_kind: str | None = None
+    tara_model: str | None = None
+    tara_number: str | None = None
+    seal_number: str | None = None
+    tara_weight_g: int | None = Field(default=None, ge=0)
 
 
 class ContainersListOut(BaseModel):

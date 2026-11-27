@@ -49,3 +49,23 @@ export function reprintContainerLabel(containerId: number): Promise<PrintResult>
 export function loadOutgoingInvoice(): Promise<PrintResult> {
   return toPrintResult(() => api.GET("/api/documents/outgoing-invoice", { parseAs: "text" }));
 }
+
+/** Первичная печать ф.16 на группу РПО (BR-004, SC-010). */
+export function printF16(containerId: number): Promise<PrintResult> {
+  return toPrintResult(() =>
+    api.POST("/api/documents/containers/{container_id}/f16", {
+      params: { path: { container_id: containerId } },
+      parseAs: "text",
+    }),
+  );
+}
+
+/** Повторная печать ф.16 — водяной знак «не для печати» (BR-016). */
+export function reprintF16(containerId: number): Promise<PrintResult> {
+  return toPrintResult(() =>
+    api.GET("/api/documents/containers/{container_id}/f16", {
+      params: { path: { container_id: containerId } },
+      parseAs: "text",
+    }),
+  );
+}

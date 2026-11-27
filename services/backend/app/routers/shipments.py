@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.models import Shipment
+from app.reference import is_oversize_weight_g
 from app.schemas import ShipmentListOut, ShipmentOut
 
 router = APIRouter(prefix="/api/shipments", tags=["1. Идентификация и проверка"])
@@ -25,6 +26,8 @@ async def get_shipment(barcode: str, session: AsyncSession = Depends(get_session
         category=shipment.category,
         delivery_method=shipment.delivery_method,
         origin_flag=shipment.origin_flag,
+        # BR-004: негабарит — тяжелее лимита любой физической тары
+        oversize=is_oversize_weight_g(shipment.weight_g),
         status="найдено",
     )
 

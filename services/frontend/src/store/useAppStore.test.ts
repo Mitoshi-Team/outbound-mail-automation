@@ -10,6 +10,7 @@ const shipment = {
   category: "с ОЦ+НП",
   delivery_method: "наземный",
   origin_flag: "приём",
+  oversize: false,
   status: "найдено",
 };
 
@@ -39,12 +40,14 @@ describe("useAppStore (RB-005, каркас рабочего места)", () =>
         id: 1,
         category: "заказная",
         container_kind: "ящик",
-        barcode: "82000000000000001",
+        barcode: "8200000000000001",
         direction: null,
         label_printed: false,
+        content_kind: "С рег. отправлениями",
         tara_model: "Стандартный",
         tara_number: null,
         seal_number: null,
+        tara_weight_g: 0,
         weight_g: 19,
         max_weight_g: 10000,
         status: "open",

@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -28,6 +28,19 @@ class Shipment(Base):
 class Container(Base):
     """Ёмкость исходящей почты (спека: openspec/specs/containers)."""
 
+    # RS-012: инвариант «открытая группа РПО одна» — на уровне БД (partial unique
+    # index): поиск+вставка в роутере не атомарны, гонку параллельных запросов
+    # ловит только СУБД. Значения предиката — константы из app/reference.py.
+    __table_args__ = (
+        Index(
+            "uq_one_open_rpo_group",
+            "container_kind",
+            unique=True,
+            postgresql_where=text("container_kind = 'группа РПО' AND status = 'open'"),
+            sqlite_where=text("container_kind = 'группа РПО' AND status = 'open'"),
+        ),
+    )
+
     __tablename__ = "containers"
 
     id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
@@ -38,9 +51,15 @@ class Container(Base):
     direction: Mapped[str | None] = mapped_column(String(255), nullable=True)
     category: Mapped[str] = mapped_column(String(50))  # заказная / страховая / EMS / сборная / простая...
     container_kind: Mapped[str] = mapped_column(String(50))  # мешок / ящик / коробка / контейнер / паллета...
+    # Вид вложения — обязательный реквизит закрытия (спека containers,
+    # «Реквизиты ёмкости»); справочник значений — app/reference.py
+    content_kind: Mapped[str | None] = mapped_column(String(50), nullable=True)
     tara_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tara_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
     seal_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Масса тары (г); общая масса ёмкости weight_g — брутто: тара + вложения
+    # (BR-015, руководство СИП: «масса ёмкости с учётом массы тары и вложений»)
+    tara_weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     max_weight_g: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed

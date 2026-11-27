@@ -11,11 +11,15 @@ BOX_MAX_WEIGHT_G = 10_000  # BR-003: ящик/коробка — 10 кг
 
 
 def create_container(client: TestClient, max_weight_g: int | None = BOX_MAX_WEIGHT_G) -> int:
+    # Реквизиты заданы сразу: спека containers требует полные обязательные
+    # реквизиты на закрытии (change #10) — тесты закрытия идут через них
     res = client.post(
         "/api/containers",
         json={
             "category": "заказная",
             "container_kind": CONTAINER_KIND_BOX,
+            "content_kind": "С рег. отправлениями",
+            "tara_model": "П-II-01",
             "max_weight_g": max_weight_g,
         },
     )
