@@ -54,7 +54,8 @@ const ru = {
   "containers.itemsTable.barcode": "ШИ отправления",
   "containers.itemsTable.weight": "Вес, г",
   "containers.createTitle": "Новая ёмкость",
-  "containers.create.category": "Категория",
+  "containers.create.contentKind": "Вид вложения",
+  "containers.create.categoryAuto": "Категория определяется автоматически по BR-024: сразу для простого вида либо после первого вложения.",
   "containers.create.kind": "Вид ёмкости",
   "containers.create.taraModel": "Модель тары (необязательно)",
   "containers.create.maxWeight": "Лимит массы, г (по умолчанию — из справочника)",
@@ -66,6 +67,12 @@ const ru = {
   "containers.direction.unset": "— не указано —",
   "containers.create.open": "Новая ёмкость",
   "containers.create.cancel": "Отмена",
+  "containers.category.pending": "авто при первом вложении",
+  "containers.category.auto": "— авто по BR-024 —",
+  "containers.compatibility.forbiddenContent": "В ёмкость «{kind}» вложения запрещены (BR-005)",
+  "containers.compatibility.meshokKind": "В мешок М можно вложить только отправление вида «Мешок М» (BR-006)",
+  "containers.compatibility.meshokFull": "Мешок М уже содержит одно отправление — второе запрещено (BR-006)",
+  "containers.compatibility.emsOnly": "В ёмкость EMS вкладываются только отправления EMS (BR-005)",
 
   // Реквизиты ёмкости (change #10)
   "containers.details.title": "Реквизиты ёмкости",

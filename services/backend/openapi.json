@@ -222,7 +222,7 @@
           "2. Формирование ёмкостей"
         ],
         "summary": "Update Container Details",
-        "description": "Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).\n\nСмена вида вложения/вида ёмкости/модели тары НЕ удаляет вложения: руководство\nСИП (п. 3.1.2 «Смена вида вложения») требует удалять, но поведение не покрыто\nзадачей — вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).",
+        "description": "Сохранить реквизиты; категория — авто по BR-024 либо явный override.\n\nСпека разрешает оператору менять предзаполненную категорию. Поэтому при\nпереданной непустой категории проверяется её совместимость с формой; при\nвыборе «авто», смене вида вложения или формы категория пересчитывается.",
         "operationId": "update_container_details_api_containers__container_id__details_put",
         "parameters": [
           {
@@ -275,7 +275,7 @@
           "2. Формирование ёмкостей"
         ],
         "summary": "Add Item",
-        "description": "Вложение отправления в ёмкость с проверкой лимита массы (BR-003).",
+        "description": "Вложение с лимитом BR-003, матрицей BR-005/006 и авто-категорией BR-024.",
         "operationId": "add_item_api_containers__container_id__items_post",
         "parameters": [
           {
@@ -765,7 +765,14 @@
       "ContainerIn": {
         "properties": {
           "category": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Category"
           },
           "container_kind": {
@@ -847,7 +854,6 @@
         },
         "type": "object",
         "required": [
-          "category",
           "container_kind"
         ],
         "title": "ContainerIn"
@@ -899,7 +905,14 @@
             "title": "Direction"
           },
           "category": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Category"
           },
           "container_kind": {
@@ -991,7 +1004,6 @@
         "type": "object",
         "required": [
           "id",
-          "category",
           "container_kind",
           "weight_g",
           "status"

@@ -122,6 +122,74 @@ describe("ContainerActionsView — действия по состоянию ём
   });
 });
 
+describe("ContainerActionsView — предварительная матрица BR-005/006", () => {
+  it.each(["С ТМЦ", "С порожней тарой", "С печатью"])(
+    "для вида «%s» кнопка disabled, причина видима",
+    (contentKind) => {
+      const html = renderActions(containerFixture({ id: 8, content_kind: contentKind }));
+
+      expect(html).toContain("disabled=\"\"");
+      expect(html).toContain("role=\"note\"");
+      expect(html).toContain(`В ёмкость «${contentKind}» вложения запрещены (BR-005)`);
+    },
+  );
+
+  it("не-EMS отправление в EMS disabled с понятной причиной", () => {
+    const html = renderActions(containerFixture({ id: 9, category: "EMS" }));
+
+    expect(html).toContain("disabled=\"\"");
+    expect(html).toContain("role=\"note\"");
+    expect(html).toContain("В ёмкость EMS вкладываются только отправления EMS (BR-005)");
+  });
+
+  it.each(["заказная", "сборная"])(
+    "EMS в непустую ёмкость категории «%s» disabled с понятной причиной",
+    (category) => {
+      const emsShipment = {
+        ...shipment,
+        barcode: "ED8503401893RU",
+        mail_kind: "Отправление EMS",
+      };
+      const html = renderActions(
+        containerFixture({
+          id: 12,
+          category,
+          items: [{ barcode: shipment.barcode, weight_g: shipment.weight_g }],
+        }),
+        emsShipment,
+      );
+
+      expect(html).toContain("disabled=\"\"");
+      expect(html).toContain("role=\"note\"");
+      expect(html).toContain("В ёмкость EMS вкладываются только отправления EMS (BR-005)");
+    },
+  );
+
+  it("в мешок М нельзя вложить отправление другого вида", () => {
+    const html = renderActions(containerFixture({ id: 10, container_kind: "мешок М" }));
+
+    expect(html).toContain("disabled=\"\"");
+    expect(html).toContain("role=\"note\"");
+    expect(html).toContain("только отправление вида «Мешок М»");
+  });
+
+  it("в мешок М нельзя вложить второе отправление", () => {
+    const meshokShipment = { ...shipment, barcode: "IN261116000002", mail_kind: "Мешок М" };
+    const html = renderActions(
+      containerFixture({
+        id: 11,
+        container_kind: "мешок М",
+        items: [{ barcode: shipment.barcode, weight_g: shipment.weight_g }],
+      }),
+      meshokShipment,
+    );
+
+    expect(html).toContain("disabled=\"\"");
+    expect(html).toContain("role=\"note\"");
+    expect(html).toContain("Мешок М уже содержит одно отправление");
+  });
+});
+
 describe("AttachSuccessView — фидбек «что дальше» после вложения (issue #12)", () => {
   it("баннер с ёмкостью, ШИ и подсказкой следующего шага", () => {
     const html = renderToStaticMarkup(

@@ -49,7 +49,8 @@ class Container(Base):
     # Направление — выбор оператора (BR-002); в тестовой БД плана направлений нет,
     # для демо значения — синтетические (BR-014), справочник направлений — change #12
     direction: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    category: Mapped[str] = mapped_column(String(50))  # заказная / страховая / EMS / сборная / простая...
+    # BR-024: NULL у пустой регистрируемой ёмкости — категория определится по составу
+    category: Mapped[str | None] = mapped_column(String(50), nullable=True)
     container_kind: Mapped[str] = mapped_column(String(50))  # мешок / ящик / коробка / контейнер / паллета...
     # Вид вложения — обязательный реквизит закрытия (спека containers,
     # «Реквизиты ёмкости»); справочник значений — app/reference.py

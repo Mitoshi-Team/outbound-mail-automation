@@ -5,13 +5,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
-from app.models import Container, ContainerItem
+from app.models import Container, ContainerItem, Shipment
 from app.reference import (
+    CATEGORY_OPTIONS,
     CONTENT_KIND_OPTIONS,
     KIND_MAX_WEIGHT_G,
     RPO_GROUP_CATEGORY,
     RPO_GROUP_KIND,
     RPO_GROUP_TARA_MODEL,
+    attachment_rejection,
+    canonical_category,
+    category_form_allowed,
+    derive_container_category,
     is_oversize_weight_g,
 )
 from app.schemas import ContainerDetailsIn, ContainerItemOut, ContainerOut, ContainersListOut
@@ -35,11 +40,13 @@ REQUIRED_FOR_CLOSE: dict[str, str] = {
 
 
 class ContainerIn(BaseModel):
-    category: str  # заказная / страховая / EMS / сборная / простая...
+    # Старое поле оставлено в схеме для понятной 422 старым клиентам: категория
+    # больше не задаётся вручную при создании, а вычисляется по BR-024.
+    category: str | None = None
     container_kind: str  # мешок / ящик / коробка / контейнер / паллета...
     # Направление — выбор оператора из плана направлений (BR-002, BR-018)
     direction: str | None = None
-    # Вид вложения — реквизит ёмкости; можно дозаполнить до закрытия
+    # Вид вложения определяет алгоритм категории; у legacy-записей может быть NULL
     content_kind: str | None = None
     tara_model: str | None = None
     tara_number: str | None = None
@@ -146,18 +153,20 @@ async def create_container(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
         )
-    # Ревью PR #19 (п.3): пробельные строки в реквизитах → NULL, обязательные
-    # (категория, вид тары) не допускают пустоты вовсе
-    category = _clean_str(payload.category)
-    container_kind = _clean_str(payload.container_kind)
-    if category is None or container_kind is None:
+    if payload.category is not None:
         raise HTTPException(
             status_code=422,
-            detail="Категория и вид ёмкости обязательны — заполните их без пустых значений",
+            detail=(
+                "Категория определяется автоматически по BR-024 — при создании "
+                "передайте вид вложения, но не категорию; изменить её можно в реквизитах"
+            ),
         )
-    _validate_content_kind(_clean_str(payload.content_kind))
+    container_kind = _clean_str(payload.container_kind)
+    if container_kind is None:
+        raise HTTPException(status_code=422, detail="Вид ёмкости обязателен")
+    content_kind = _clean_str(payload.content_kind)
+    _validate_content_kind(content_kind)
     data = payload.model_dump()
-    data["category"] = category
     data["container_kind"] = container_kind
     for str_field in ("direction", "content_kind", "tara_model", "tara_number", "seal_number"):
         data[str_field] = _clean_str(data[str_field])
@@ -173,6 +182,22 @@ async def create_container(
                 ),
             )
         data["max_weight_g"] = reference_limit
+
+    # Простые виды получают категорию сразу; регистрируемые — после первого
+    # вложения. Пустой all() не должен превращаться в ложное «только EMS».
+    category = derive_container_category(content_kind, container_kind, [])
+    if content_kind in (None, "С рег. отправлениями"):
+        data["category"] = None
+    elif category is None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Категория для вида вложения «{content_kind}» несовместима "
+                f"с формой «{container_kind}» (BR-024)"
+            ),
+        )
+    else:
+        data["category"] = category
     # Общая масса пустой ёмкости = масса тары (брутто, BR-015); вложения добавит бэкенд
     data["weight_g"] = data["tara_weight_g"]
     container = Container(**data)
@@ -193,17 +218,55 @@ async def _open_rpo_group(session: AsyncSession) -> Container | None:
     )
 
 
-async def _container_with_items(container: Container, session: AsyncSession) -> ContainerOut:
-    items = (
+async def _container_items(container_id: int, session: AsyncSession) -> list[ContainerItem]:
+    return list(
         (
             await session.execute(
-                select(ContainerItem).where(ContainerItem.container_id == container.id)
+                select(ContainerItem).where(ContainerItem.container_id == container_id)
             )
         )
         .scalars()
         .all()
     )
-    return to_dict(container, list(items))
+
+
+async def _container_with_items(container: Container, session: AsyncSession) -> ContainerOut:
+    return to_dict(container, await _container_items(container.id, session))
+
+
+async def _shipments_for_items(
+    items: list[ContainerItem], session: AsyncSession
+) -> list[Shipment]:
+    """Состав отправлений для BR-024 в порядке вложений; старый мусор не скрываем."""
+    barcodes = [item.shipment_barcode for item in items]
+    if not barcodes:
+        return []
+    shipments = list(
+        (await session.execute(select(Shipment).where(Shipment.barcode.in_(barcodes))))
+        .scalars()
+        .all()
+    )
+    by_barcode = {shipment.barcode: shipment for shipment in shipments}
+    missing = [barcode for barcode in barcodes if barcode not in by_barcode]
+    if missing:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Невозможно определить категорию по BR-024: нет данных отправлений "
+                f"{', '.join(missing)}"
+            ),
+        )
+    return [by_barcode[barcode] for barcode in barcodes]
+
+
+def _category_form_error(category: str, container_kind: str) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail=(
+            f"Категория «{category}» несовместима с формой ёмкости "
+            f"«{container_kind}» по таблице BR-024"
+        ),
+    )
 
 
 @router.post("/rpo-group", response_model=ContainerOut)
@@ -270,11 +333,11 @@ async def update_container_details(
     payload: ContainerDetailsIn,
     session: AsyncSession = Depends(get_session),
 ) -> ContainerOut:
-    """Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).
+    """Сохранить реквизиты; категория — авто по BR-024 либо явный override.
 
-    Смена вида вложения/вида ёмкости/модели тары НЕ удаляет вложения: руководство
-    СИП (п. 3.1.2 «Смена вида вложения») требует удалять, но поведение не покрыто
-    задачей — вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).
+    Спека разрешает оператору менять предзаполненную категорию. Поэтому при
+    переданной непустой категории проверяется её совместимость с формой; при
+    выборе «авто», смене вида вложения или формы категория пересчитывается.
     """
     container = await _get_container_locked(container_id, session)
     if container is None:
@@ -287,18 +350,15 @@ async def update_container_details(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
         )
-    # Ревью PR #19 (п.3): пробельная строка — «поле очищено» → NULL; валидация
-    # справочника — по очищенному значению
     content_kind = _clean_str(payload.content_kind)
     _validate_content_kind(content_kind)
 
     # RS-015: считаем итог ДО изменений — сохранение атомарно, при отказе
-    # состояние не меняется (RT-008). Смена вида тары переносит справочный
-    # лимит нового вида (BR-003): паллета, «переделанная» в ящик, не может
-    # сохранить 500-килограммовый лимит.
+    # состояние не меняется (RT-008). Смена вида тары переносит справочный лимит.
     sent_kind = _clean_str(payload.container_kind)
     new_kind = sent_kind or container.container_kind
-    if sent_kind is not None and sent_kind != container.container_kind:
+    kind_changed = sent_kind is not None and sent_kind != container.container_kind
+    if kind_changed:
         reference_limit = KIND_MAX_WEIGHT_G.get(new_kind)
         if reference_limit is None:
             raise HTTPException(
@@ -322,13 +382,45 @@ async def update_container_details(
             ),
         )
 
-    # Частичное обновление: поле не пришло — не менять; пришло пустым — очистить
-    # (ревью PR #19, п.3: пробельные значения не записываются как есть)
     updates = payload.model_dump(exclude_unset=True)
+    effective_content = content_kind if "content_kind" in updates else container.content_kind
+    content_changed = "content_kind" in updates and content_kind != container.content_kind
+    sent_category = _clean_str(payload.category)
+    category_sent = "category" in updates
+    if category_sent and sent_category is not None:
+        category = canonical_category(sent_category)
+        if category is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Неизвестная категория «{sent_category}». "
+                    f"Допустимы: {', '.join(CATEGORY_OPTIONS)}"
+                ),
+            )
+        if not category_form_allowed(category, new_kind):
+            raise _category_form_error(category, new_kind)
+        new_category = category
+    elif category_sent or content_changed or kind_changed:
+        items = await _container_items(container_id, session)
+        shipments = await _shipments_for_items(items, session)
+        new_category = derive_container_category(effective_content, new_kind, shipments)
+        if new_category is None and (
+            items or effective_content not in (None, "С рег. отправлениями")
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Категория по BR-024 не определена: вид вложения/состав "
+                    f"несовместим с формой ёмкости «{new_kind}»"
+                ),
+            )
+    else:
+        new_category = container.category
+
+    # Частичное обновление: поле не пришло — не менять; пришло пустым — очистить.
     cleaned_fields = {
         "content_kind": content_kind,
         "container_kind": sent_kind,
-        "category": _clean_str(payload.category),
         "tara_model": _clean_str(payload.tara_model),
         "tara_number": _clean_str(payload.tara_number),
         "seal_number": _clean_str(payload.seal_number),
@@ -336,6 +428,7 @@ async def update_container_details(
     for field, value in cleaned_fields.items():
         if field in updates:
             setattr(container, field, value)
+    container.category = new_category
     if payload.tara_weight_g is not None:
         container.tara_weight_g = payload.tara_weight_g
     container.max_weight_g = effective_limit
@@ -349,7 +442,7 @@ async def update_container_details(
 async def add_item(
     container_id: int, payload: ItemIn, session: AsyncSession = Depends(get_session)
 ) -> dict:
-    """Вложение отправления в ёмкость с проверкой лимита массы (BR-003)."""
+    """Вложение с лимитом BR-003, матрицей BR-005/006 и авто-категорией BR-024."""
     container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
@@ -361,18 +454,10 @@ async def add_item(
             status_code=409,
             detail="В группу РПО вкладываются только негабаритные отправления (BR-004)",
         )
-    # Проверки совместимости (матрица BR-005/BR-006) здесь НЕ выполняются:
-    # требование спеки containers не покрыто задачей — вопрос в
-    # llm-wiki/decisions.md («Открытые вопросы к enabler»); сейчас проверяются
-    # только лимит массы (BR-003), статус закрытия и дубликаты (RS-012).
 
     barcode = payload.shipment_barcode.strip()
-    # Контроль дубликатов (спека identification): отправление учитывается один раз —
-    # оно физически в одной ёмкости. Решение инженера (issue #12, закрыло открытый
-    # вопрос из llm-wiki/decisions.md): ШИ уже в ДРУГОЙ ёмкости → вложение отклоняется,
-    # «перемещение» не реализуем. Проверка до вложения даёт понятный текст; гонку
-    # одновременных запросов ловит UniqueConstraint на (container_id, shipment_barcode)
-    # — IntegrityError ниже (RS-012).
+    # Контроль дубликатов (спека identification): отправление учитывается один раз.
+    # Гонку одновременных запросов дополнительно ловит UniqueConstraint (RS-012).
     existing = await session.scalar(
         select(ContainerItem.container_id).where(
             ContainerItem.shipment_barcode == barcode,
@@ -384,6 +469,24 @@ async def add_item(
             detail=f"Отправление {barcode} уже вложено в ёмкость №{existing} — повторный учёт запрещён",
         )
 
+    shipment = await session.get(Shipment, barcode)
+    if shipment is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Отправление {barcode} не найдено — сначала зарегистрируйте и проверьте его",
+        )
+    items = await _container_items(container_id, session)
+    current_shipments = await _shipments_for_items(items, session)
+    rejection = attachment_rejection(
+        content_kind=container.content_kind,
+        container_kind=container.container_kind,
+        current_shipments=current_shipments,
+        shipment=shipment,
+    )
+    if rejection is not None:
+        # Scenario: Запрещённое вложение — 409 с причиной, состояние не меняется.
+        raise HTTPException(status_code=409, detail=rejection)
+
     new_weight = container.weight_g + payload.weight_g
     if container.max_weight_g is not None and new_weight > container.max_weight_g:
         raise HTTPException(
@@ -394,6 +497,20 @@ async def add_item(
             ),
         )
 
+    category = derive_container_category(
+        container.content_kind,
+        container.container_kind,
+        [*current_shipments, shipment],
+    )
+    if category is None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Вложение отклонено: категория по BR-024 несовместима с формой "
+                f"ёмкости «{container.container_kind}». Выберите допустимую форму"
+            ),
+        )
+
     item = ContainerItem(
         container_id=container_id,
         shipment_barcode=barcode,
@@ -401,6 +518,7 @@ async def add_item(
     )
     session.add(item)
     container.weight_g = new_weight
+    container.category = category
     try:
         await session.commit()
     except IntegrityError:
@@ -410,7 +528,12 @@ async def add_item(
             status_code=409,
             detail=f"Отправление {barcode} уже вложено в ёмкость — повторный учёт запрещён",
         ) from None
-    return {"status": "вложено", "container_id": container_id, "weight_g": new_weight}
+    return {
+        "status": "вложено",
+        "container_id": container_id,
+        "weight_g": new_weight,
+        "category": category,
+    }
 
 
 @router.delete("/{container_id}/items/{shipment_barcode}")
@@ -442,6 +565,12 @@ async def remove_item(
     container.weight_g -= item.weight_g
     was_printed = container.label_printed
     await session.delete(item)
+    await session.flush()
+    remaining_items = await _container_items(container_id, session)
+    remaining_shipments = await _shipments_for_items(remaining_items, session)
+    container.category = derive_container_category(
+        container.content_kind, container.container_kind, remaining_shipments
+    )
     # Состав изменился после печати — ярлык подлежит повторной печати (спека)
     container.label_printed = False
     await session.commit()

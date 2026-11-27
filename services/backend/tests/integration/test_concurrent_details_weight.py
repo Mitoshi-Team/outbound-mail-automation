@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.db import get_session
 from app.main import app
-from app.models import Container, ContainerItem
+from app.models import Container, ContainerItem, Shipment
 
 pytestmark = pytest.mark.integration
 
@@ -52,6 +52,17 @@ async def _seed_container(factory: async_sessionmaker) -> int:
             status="open",
         )
         session.add(container)
+        session.add_all(
+            [
+                Shipment(
+                    barcode=f"IN26111600000{number}",
+                    mail_kind="Письмо",
+                    category="Заказное",
+                    weight_g=1_000,
+                )
+                for number in (1, 2)
+            ]
+        )
         await session.flush()
         session.add(
             ContainerItem(container_id=container.id, shipment_barcode="IN261116000001", weight_g=7_000)

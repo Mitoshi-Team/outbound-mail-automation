@@ -25,8 +25,9 @@ export async function loadContainers(): Promise<void> {
 }
 
 export interface NewContainer {
-  category: string;
   container_kind: string;
+  /** По виду вложения бэкенд определяет категорию автоматически (BR-024). */
+  content_kind: string;
   /** Направление — выбор оператора из плана (BR-002); пустая строка = не указано */
   direction?: string;
   tara_model?: string;
@@ -54,8 +55,8 @@ export async function createContainer(input: NewContainer): Promise<boolean> {
 
   const { error } = await api.POST("/api/containers", {
     body: {
-      category: input.category,
       container_kind: input.container_kind,
+      content_kind: input.content_kind,
       // Масса тары вводится в реквизитах (change #10); новая ёмкость пустая — тара по умолчанию 0
       tara_weight_g: 0,
       ...(input.direction ? { direction: input.direction } : {}),
@@ -161,7 +162,8 @@ export async function closeContainer(containerId: number): Promise<void> {
 
 export interface ContainerDetailsInput {
   content_kind: string | null;
-  category: string;
+  /** undefined — оператор не менял категорию; null — пересчитать по BR-024. */
+  category?: string | null;
   container_kind: string;
   tara_model: string | null;
   tara_number: string | null;
@@ -186,7 +188,7 @@ export async function saveContainerDetails(
     params: { path: { container_id: containerId } },
     body: {
       content_kind: input.content_kind,
-      category: input.category,
+      ...(input.category !== undefined ? { category: input.category } : {}),
       container_kind: input.container_kind,
       tara_model: input.tara_model,
       tara_number: input.tara_number,

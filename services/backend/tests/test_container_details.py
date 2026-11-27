@@ -9,6 +9,7 @@ BR-015. DoD issue #10: реквизиты видны после перезагр
 
 import asyncio
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
@@ -26,10 +27,7 @@ FULL_DETAILS = {
 
 
 def create_container(client: TestClient, **extra) -> int:
-    res = client.post(
-        "/api/containers",
-        json={"category": "заказная", "container_kind": "ящик", **extra},
-    )
+    res = client.post("/api/containers", json={"container_kind": "ящик", **extra})
     assert res.status_code == 200, res.text
     return res.json()["id"]
 
@@ -37,10 +35,24 @@ def create_container(client: TestClient, **extra) -> int:
 def seed_shipment(session_factory, barcode: str, weight_g: int) -> None:
     async def _seed() -> None:
         async with session_factory() as session:
-            session.add(Shipment(barcode=barcode, mail_kind="Посылка", weight_g=weight_g))
+            # merge: отдельные сценарии уточняют вес предзаполненного отправления
+            await session.merge(
+                Shipment(
+                    barcode=barcode,
+                    mail_kind="Посылка",
+                    category="Заказное",
+                    weight_g=weight_g,
+                )
+            )
             await session.commit()
 
     asyncio.run(_seed())
+
+
+@pytest.fixture(autouse=True)
+def seed_default_shipments(session_factory) -> None:
+    seed_shipment(session_factory, "IN261116000001", 1_000)
+    seed_shipment(session_factory, "IN261116000002", 1_000)
 
 
 def test_details_saved_and_visible_after_reload(client: TestClient) -> None:
@@ -204,7 +216,7 @@ def test_negative_tara_weight_rejected(client: TestClient) -> None:
     """RSec-003: отрицательная масса тары невозможна физически — отклонение на границе."""
     res = client.post(
         "/api/containers",
-        json={"category": "заказная", "container_kind": "ящик", "tara_weight_g": -1},
+        json={"container_kind": "ящик", "tara_weight_g": -1},
     )
     assert res.status_code == 422
 
@@ -310,7 +322,7 @@ def test_rpo_group_unique_index_enforced_in_db(session_factory) -> None:
         async with session_factory() as session:
             session.add(
                 Container(
-                    category="сборная",
+                    category=None,
                     container_kind="группа РПО",
                     content_kind="С рег. отправлениями",
                     tara_model="Без тары",
@@ -322,7 +334,7 @@ def test_rpo_group_unique_index_enforced_in_db(session_factory) -> None:
         async with session_factory() as session:
             session.add(
                 Container(
-                    category="сборная",
+                    category=None,
                     container_kind="группа РПО",
                     content_kind="С рег. отправлениями",
                     tara_model="Без тары",
@@ -347,7 +359,7 @@ def test_rpo_group_race_reuses_existing_row(client: TestClient, session_factory)
         async with session_factory() as session:
             session.add(
                 Container(
-                    category="сборная",
+                    category=None,
                     container_kind="группа РПО",
                     content_kind="С рег. отправлениями",
                     tara_model="Без тары",
@@ -441,12 +453,10 @@ def test_close_blocks_whitespace_requisites_from_legacy_rows(
 
 
 def test_create_normalizes_blank_strings(client: TestClient) -> None:
-    """Ревью PR #19 (п.3): пустые/пробельные реквизиты при создании → NULL,
-    обязательные (категория, вид) — 422 на пустоту."""
+    """Пробельные реквизиты → NULL; ручная категория и пустой вид отклоняются."""
     res = client.post(
         "/api/containers",
         json={
-            "category": "  заказная  ",
             "container_kind": " ящик ",
             "content_kind": "   ",
             "tara_model": "  ",
@@ -454,7 +464,7 @@ def test_create_normalizes_blank_strings(client: TestClient) -> None:
     )
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["category"] == "заказная"  # пробелы сняты
+    assert body["category"] is None  # BR-024 ждёт первый состав
     assert body["container_kind"] == "ящик"
     assert body["content_kind"] is None
     assert body["tara_model"] is None
@@ -463,4 +473,8 @@ def test_create_normalizes_blank_strings(client: TestClient) -> None:
         "/api/containers", json={"category": "   ", "container_kind": "ящик"}
     )
     assert res.status_code == 422
-    assert "обязательны" in res.json()["detail"]
+    assert "автоматически" in res.json()["detail"]
+
+    res = client.post("/api/containers", json={"container_kind": "   "})
+    assert res.status_code == 422
+    assert "обязателен" in res.json()["detail"]

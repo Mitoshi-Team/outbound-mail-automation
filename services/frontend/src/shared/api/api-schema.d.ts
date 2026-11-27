@@ -111,11 +111,11 @@ export interface paths {
         get?: never;
         /**
          * Update Container Details
-         * @description Сохранить реквизиты ёмкости (спека containers, «Сохранение реквизитов»).
+         * @description Сохранить реквизиты; категория — авто по BR-024 либо явный override.
          *
-         *     Смена вида вложения/вида ёмкости/модели тары НЕ удаляет вложения: руководство
-         *     СИП (п. 3.1.2 «Смена вида вложения») требует удалять, но поведение не покрыто
-         *     задачей — вопрос в llm-wiki/decisions.md («Открытые вопросы к enabler»).
+         *     Спека разрешает оператору менять предзаполненную категорию. Поэтому при
+         *     переданной непустой категории проверяется её совместимость с формой; при
+         *     выборе «авто», смене вида вложения или формы категория пересчитывается.
          */
         put: operations["update_container_details_api_containers__container_id__details_put"];
         post?: never;
@@ -136,7 +136,7 @@ export interface paths {
         put?: never;
         /**
          * Add Item
-         * @description Вложение отправления в ёмкость с проверкой лимита массы (BR-003).
+         * @description Вложение с лимитом BR-003, матрицей BR-005/006 и авто-категорией BR-024.
          */
         post: operations["add_item_api_containers__container_id__items_post"];
         delete?: never;
@@ -338,7 +338,7 @@ export interface components {
         /** ContainerIn */
         ContainerIn: {
             /** Category */
-            category: string;
+            category?: string | null;
             /** Container Kind */
             container_kind: string;
             /** Direction */
@@ -375,7 +375,7 @@ export interface components {
             /** Direction */
             direction?: string | null;
             /** Category */
-            category: string;
+            category?: string | null;
             /** Container Kind */
             container_kind: string;
             /** Content Kind */

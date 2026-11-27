@@ -1,23 +1,15 @@
 import { useState } from "react";
 
+import {
+  CONTAINER_CATEGORY_OPTIONS as CATEGORY_OPTIONS,
+  CONTAINER_CONTENT_KIND_OPTIONS as CONTENT_KIND_OPTIONS,
+  CONTAINER_KIND_OPTIONS as KIND_OPTIONS,
+} from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container } from "../shared/types";
 import { Button, Input, Modal, WarningBanner } from "../ui";
 import { saveContainerDetails } from "./containerActions";
 import { missingRequisites } from "./requisites";
-
-// Справочники формы (RS-010): значения — как в бэкенде (app/reference.py),
-// меняются только вместе с контрактом. Ручной ввод вида вложения исключён (RSec-003).
-const CONTENT_KIND_OPTIONS = [
-  "С рег. отправлениями",
-  "Простая ёмкость",
-  "С ТМЦ",
-  "С порожней тарой",
-  "С печатью",
-  "Со счетами и ДМ",
-];
-const CATEGORY_OPTIONS = ["заказная", "страховая", "EMS", "сборная", "простая"];
-const KIND_OPTIONS = ["мешок", "мешок М", "ящик", "коробка", "газетная пачка", "контейнер", "паллета"];
 
 type Props = {
   container: Container;
@@ -35,7 +27,8 @@ type Props = {
  */
 export function ContainerDetailsModal({ container, warning, readOnly = false, onClose }: Props) {
   const [contentKind, setContentKind] = useState(container.content_kind ?? "");
-  const [category, setCategory] = useState(container.category);
+  const [category, setCategory] = useState(container.category ?? "");
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [kind, setKind] = useState(container.container_kind);
   const [taraModel, setTaraModel] = useState(container.tara_model ?? "");
   const [taraNumber, setTaraNumber] = useState(container.tara_number ?? "");
@@ -51,7 +44,8 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
     setSaving(true);
     const failure = await saveContainerDetails(container.id, {
       content_kind: contentKind || null,
-      category,
+      // Без явного выбора не перезаписываем авто-категорию её старым отображением.
+      ...(categoryTouched ? { category: category || null } : {}),
       container_kind: kind,
       tara_model: taraModel.trim() || null,
       tara_number: taraNumber.trim() || null,
@@ -91,7 +85,15 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
         </label>
         <label>
           {t("containers.details.category")}
-          <select value={category} disabled={readOnly} onChange={(e) => setCategory(e.target.value)}>
+          <select
+            value={category}
+            disabled={readOnly}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setCategoryTouched(true);
+            }}
+          >
+            <option value="">{t("containers.category.auto")}</option>
             {CATEGORY_OPTIONS.map((o) => (
               <option key={o} value={o}>
                 {o}

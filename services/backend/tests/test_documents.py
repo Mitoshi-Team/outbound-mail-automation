@@ -10,6 +10,7 @@ import re
 
 from fastapi.testclient import TestClient
 
+from app.marks import container_marks
 from app.models import Shipment
 from app.rendering import WATERMARK_TEXT
 from app.routers.documents import outgoing_invoice_counts
@@ -24,14 +25,12 @@ def create_container(
     client: TestClient,
     direction: str | None = None,
     kind: str = "ящик",
-    category: str = "заказная",
 ) -> int:
     # Реквизиты заданы сразу: закрытие требует полные обязательные реквизиты
-    # (спека containers, change #10)
+    # (спека containers, change #10); категорию вычисляет BR-024.
     res = client.post(
         "/api/containers",
         json={
-            "category": category,
             "container_kind": kind,
             "direction": direction,
             "content_kind": "С рег. отправлениями",
@@ -61,7 +60,14 @@ def seed_shipments(session_factory, kinds_by_barcode: dict[str, str]) -> None:
     async def _seed() -> None:
         async with session_factory() as session:
             for barcode, kind in kinds_by_barcode.items():
-                session.add(Shipment(barcode=barcode, mail_kind=kind, weight_g=100))
+                session.add(
+                    Shipment(
+                        barcode=barcode,
+                        mail_kind=kind,
+                        category="Заказное",
+                        weight_g=100,
+                    )
+                )
             await session.commit()
 
     asyncio.run(_seed())
@@ -71,7 +77,7 @@ def test_create_container_generates_barcode_and_direction(client: TestClient) ->
     """ШИ ёмкости — 16 цифр (BR-007), направление сохраняется (BR-002)."""
     res = client.post(
         "/api/containers",
-        json={"category": "заказная", "container_kind": "ящик", "direction": "Москва 101000"},
+        json={"container_kind": "ящик", "direction": "Москва 101000"},
     )
     assert res.status_code == 200, res.text
     body = res.json()
@@ -80,7 +86,7 @@ def test_create_container_generates_barcode_and_direction(client: TestClient) ->
     assert body["barcode"].isdigit()
     # Направление не задано — nullable, ярлык покажет «не указано»
     res = client.post(
-        "/api/containers", json={"category": "заказная", "container_kind": "ящик"}
+        "/api/containers", json={"container_kind": "ящик"}
     )
     assert res.status_code == 200, res.text
     assert res.json()["direction"] is None
@@ -91,7 +97,10 @@ def test_label_contains_all_required_fields(client: TestClient, session_factory)
 
     Ярлык содержит: направление, вес брутто, вид вложения, отметки, ШИ ёмкости.
     """
-    seed_shipments(session_factory, {FIRST_BARCODE: "Письмо 1 класса"})
+    seed_shipments(
+        session_factory,
+        {FIRST_BARCODE: "Письмо 1 класса", "IN261116000002": "Письмо"},
+    )
     container_id = create_container(client, direction="Москва 101000")
     add_item(client, container_id, FIRST_BARCODE, 4_000)
     add_item(client, container_id, "IN261116000002", 3_000)
@@ -111,19 +120,13 @@ def test_label_contains_all_required_fields(client: TestClient, session_factory)
     assert WATERMARK_TEXT not in html  # первичная печать — без водяного знака
 
 
-def test_label_marks_in_reference_order(client: TestClient, session_factory) -> None:
+def test_label_marks_in_reference_order() -> None:
     """BR-009: отметки на ярлыке в фиксированном порядке справочника."""
-    seed_shipments(
-        session_factory,
-        {FIRST_BARCODE: "Письмо 1 класса", "IN261116000002": "EMS РТ"},
-    )
-    container_id = create_container(client)
-    add_item(client, container_id, FIRST_BARCODE, 1_000)
-    add_item(client, container_id, "IN261116000002", 1_000)
+    # Глобальный порядок проверяем чистой функцией: после уточнения BR-005
+    # «1-й класс» и EMS нельзя физически вложить в одну ёмкость.
+    marks = container_marks("ящик", ["Письмо 1 класса", "EMS РТ"])
 
-    html = client.post(f"/api/documents/containers/{container_id}/label").text
-    positions = [html.index(mark) for mark in ("1-й класс", "EMS оптимальное", "РТ")]
-    assert positions == sorted(positions), "порядок отметок нарушен (BR-009)"
+    assert marks == ["1-й класс", "EMS оптимальное", "РТ"], "порядок отметок нарушен (BR-009)"
 
 
 def test_label_without_marks_says_no_marks(client: TestClient, session_factory) -> None:

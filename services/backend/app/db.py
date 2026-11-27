@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from sqlalchemy import inspect, text
+from sqlalchemy import MetaData, Table, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
@@ -79,6 +79,47 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
                     text("UPDATE containers SET barcode = :bc WHERE id = :id"),
                     {"bc": generate_container_barcode(container_id), "id": container_id},
                 )
+
+            # BR-024: пустая регистрируемая ёмкость хранит category=NULL.
+            # create_all не снимает NOT NULL в уже существующих таблицах.
+            def _category_is_not_nullable(sync_conn) -> bool:
+                columns = inspect(sync_conn).get_columns("containers")
+                return any(c["name"] == "category" and not c["nullable"] for c in columns)
+
+            if await conn.run_sync(_category_is_not_nullable):
+                if target_engine.dialect.name == "postgresql":
+                    await conn.execute(
+                        text("ALTER TABLE containers ALTER COLUMN category DROP NOT NULL")
+                    )
+                elif target_engine.dialect.name == "sqlite":
+                    def _rebuild_sqlite_containers(sync_conn) -> None:
+                        source = Table("containers", MetaData(), autoload_with=sync_conn)
+                        target = source.to_metadata(
+                            MetaData(), name="containers__br024_category_nullable"
+                        )
+                        target.c.category.nullable = True
+                        target.create(sync_conn)
+                        # Имена колонок получены из отражённой схемы, не из ввода (RSec-004).
+                        columns = ", ".join(source.columns.keys())
+                        sync_conn.execute(
+                            text(
+                                f"INSERT INTO containers__br024_category_nullable ({columns}) "
+                                f"SELECT {columns} FROM containers"
+                            )
+                        )
+                        sync_conn.execute(text("DROP TABLE containers"))
+                        sync_conn.execute(
+                            text(
+                                "ALTER TABLE containers__br024_category_nullable "
+                                "RENAME TO containers"
+                            )
+                        )
+
+                    await conn.run_sync(_rebuild_sqlite_containers)
+                else:
+                    raise RuntimeError(
+                        "Миграция category=NULL поддерживается только для PostgreSQL и SQLite"
+                    )
 
             containers_columns = existing.get("containers", set())
             if {"container_kind", "status"} <= containers_columns and "container_items" in all_tables:

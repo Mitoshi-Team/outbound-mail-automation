@@ -28,7 +28,7 @@ export function ContainerCard({ container, actions }: Props) {
       <strong>
         №{container.id} — {container.container_kind}
       </strong>{" "}
-      ({container.category}) <StatusChip status={container.status} />
+      ({container.category ?? t("containers.category.pending")}) <StatusChip status={container.status} />
       <div className="ui-container-card__progress" title={`${container.weight_g} г`}>
         <div className="ui-container-card__progress-bar" style={{ width: `${pct}%` }} />
       </div>

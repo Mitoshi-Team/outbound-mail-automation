@@ -36,3 +36,55 @@ export const REQUIRED_FOR_CLOSE = {
   content_kind: "вид вложения",
   tara_model: "модель тары",
 } as const satisfies Record<string, string>;
+
+// Справочники форм и вложений (BR-005/BR-006/BR-024). Бэкенд остаётся
+// авторитетным источником проверки; эти константы нужны для состояния кнопки.
+export const CONTAINER_CONTENT_KIND_OPTIONS = [
+  "С рег. отправлениями",
+  "Простая ёмкость",
+  "С ТМЦ",
+  "С порожней тарой",
+  "С печатью",
+  "Со счетами и ДМ",
+] as const;
+
+export const CONTAINER_KIND_OPTIONS = [
+  "мешок",
+  "мешок М",
+  "ящик",
+  "коробка",
+  "газетная пачка",
+  "контейнер",
+  "паллета",
+] as const;
+
+export const CONTAINER_CATEGORY_OPTIONS = [
+  "заказная",
+  "страховая",
+  "EMS",
+  "сборная",
+  "простая",
+  "с ТМЦ",
+  "с порожней тарой",
+  "с печатью",
+  "со счетами и ДМ",
+] as const;
+
+export const CONTAINER_FORBIDDEN_CONTENT_KINDS: ReadonlySet<string> = new Set([
+  "С ТМЦ",
+  "С порожней тарой",
+  "С печатью",
+]);
+
+export const EMS_MAIL_KINDS: ReadonlySet<string> = new Set([
+  "отправление ems",
+  "посылка курьер ems",
+  "ems оптимальное",
+  "бизнес курьер",
+  "бизнес курьер экспресс",
+  "ems рт",
+  "ems тендер",
+]);
+
+export const CONTAINER_KIND_MESHOK_M = "мешок М";
+export const CONTAINER_CATEGORY_EMS = "EMS";
