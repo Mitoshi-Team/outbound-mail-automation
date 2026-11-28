@@ -25,7 +25,7 @@ type Props = {
 
 /**
  * Modal реквизитов ёмкости (спека containers, «Реквизиты ёмкости», change #10):
- * вид вложения, вид ёмкости, модель/номер тары, пломба, масса тары.
+ * направление из плана, вид вложения и ёмкости, модель/номер тары, пломба, масса тары.
  * Сохранение — PUT /api/containers/{id}/details; ошибки API — баннер в модалке.
  */
 export function ContainerDetailsModal({ container, warning, readOnly = false, onClose }: Props) {

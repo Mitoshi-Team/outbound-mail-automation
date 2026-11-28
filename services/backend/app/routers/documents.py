@@ -4,7 +4,7 @@
 iframe и печатает средствами браузера (PDF). Первичная печать ярлыка — POST
 (фиксирует «ярлык напечатан»), повторная — GET того же шаблона с водяным
 знаком «копия · повторная печать» (BR-016, правка формулировки). Накладная
-ф.23а — только количества (BR-010).
+ф.23а содержит сводные количества (BR-010) и направления партии (change #24).
 
 Вес брутто ярлыка — общая масса ёмкости weight_g: тара + вложения (BR-015,
 масса тары вводится оператором в реквизитах ёмкости, change #10).
@@ -24,6 +24,7 @@ from app.marks import container_marks
 from app.models import Container, ContainerItem, Shipment
 from app.reference import RPO_GROUP_KIND
 from app.rendering import render_f16_html, render_invoice_html, render_label_html
+from app.routers.containers import _get_container_locked
 from app.schemas import DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
@@ -57,10 +58,10 @@ def outgoing_invoice_counts(
 
 
 async def _load_label_context(
-    container_id: int, session: AsyncSession
+    container_id: int, session: AsyncSession, *, lock: bool = False
 ) -> tuple[Container, list[str]]:
     """Ёмкость + виды вложенных отправлений; 404 — ёмкость не найдена."""
-    container = await session.get(Container, container_id)
+    container = await _get_container_locked(container_id, session) if lock else await session.get(Container, container_id)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     items = (
@@ -112,7 +113,7 @@ async def print_label(
     container_id: int, session: AsyncSession = Depends(get_session)
 ) -> HTMLResponse:
     """Первичная печать ярлыка ёмкости (спека documents, «Первичная печать ярлыка»)."""
-    container, shipment_kinds = await _load_label_context(container_id, session)
+    container, shipment_kinds = await _load_label_context(container_id, session, lock=True)
     if container.container_kind == RPO_GROUP_KIND:
         # BR-004: на группу РПО печатается ф.16, ярлыка у неё нет
         raise HTTPException(

@@ -46,6 +46,7 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
     """Идемпотентная миграция: новые колонки, бэкфилл ШИ, разбор дублей групп
     РПО и уникальный индекс инварианта (RS-012)."""
     from app.routers.containers import generate_container_barcode
+    from app.routers.dispatch_plan import demo_index
 
     result = SchemaMigrationResult()
     async with target_engine.begin() as conn:
@@ -67,6 +68,18 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
                 await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
                 result.added_columns.append(f"{table}.{column}")
 
+        if "shipments" in existing:
+            barcodes = (await conn.execute(text(
+                "SELECT barcode FROM shipments WHERE destination_index IS NULL"
+            ))).scalars().all()
+            if barcodes:
+                await conn.execute(text(
+                    "UPDATE shipments SET destination_index = :destination "
+                    "WHERE barcode = :barcode AND destination_index IS NULL"
+                ), [{"barcode": barcode, "destination": demo_index(barcode)} for barcode in barcodes])
+
+        # Прежнее направление ёмкости не определяет исходный индекс и способ
+        # однозначно. Эти поля остаются NULL до подтверждения маршрута оператором.
         # Бэкфилл ШИ существующих ёмкостей: у строк до миграции barcode IS NULL —
         # их ярлык печатался бы с «—» вместо ШИ (замечание ревью PR #15). ШИ
         # детерминирован по PK, поэтому бэкфилл идемпотентен (RS-012): повторный

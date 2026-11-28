@@ -367,7 +367,10 @@ async def update_container_details(
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
-    if payload.container_kind == RPO_GROUP_KIND and container.container_kind != RPO_GROUP_KIND:
+    requested_kind = _clean_str(payload.container_kind)
+    if container.container_kind == RPO_GROUP_KIND and requested_kind not in (None, RPO_GROUP_KIND):
+        raise HTTPException(status_code=409, detail="Вид группы РПО изменить нельзя")
+    if requested_kind == RPO_GROUP_KIND and container.container_kind != RPO_GROUP_KIND:
         # RS-012: смена вида — обходной путь создания второй группы; блокируем
         raise HTTPException(
             status_code=409,
@@ -380,13 +383,15 @@ async def update_container_details(
         direction = _clean_str(payload.direction)
         if direction:
             await check_direction(session, index, method, direction)
+        if direction != container.direction:
+            container.label_printed = False
         container.destination_index, container.delivery_method, container.direction = index, method, direction
     content_kind = _clean_str(payload.content_kind)
     _validate_content_kind(content_kind)
 
     # RS-015: считаем итог ДО изменений — сохранение атомарно, при отказе
     # состояние не меняется (RT-008). Смена вида тары переносит справочный лимит.
-    sent_kind = _clean_str(payload.container_kind)
+    sent_kind = requested_kind
     new_kind = sent_kind or container.container_kind
     kind_changed = sent_kind is not None and sent_kind != container.container_kind
     if kind_changed:
