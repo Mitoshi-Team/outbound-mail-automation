@@ -48,7 +48,7 @@ def test_no_manual_direction_and_printed_forms(client):
 
 @pytest.mark.parametrize("index", ["10100", "1010000", "abcdef", "١٠١٠٠٠"])
 def test_invalid_index_rejected_before_lookup(client, index):
-    """Scenario: Направление подобрано по индексу — шесть ASCII-цифр."""
+    """Scenario: Некорректный индекс назначения."""
     assert client.get("/api/dispatch-plan", params={"index": index}).status_code == 422
 
 

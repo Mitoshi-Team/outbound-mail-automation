@@ -42,7 +42,7 @@ beforeEach(() => {
 });
 
 describe("missingRequisites (спека containers, «Неполные реквизиты»)", () => {
-  it("BR-018: без выбранного направления закрытие блокируется с подсказкой", () => {
+  it("Scenario: Направление отсутствует в плане — без выбранного направления закрытие блокируется с подсказкой", () => {
     expect(incompleteRequisitesMessage(containerFixture({ id: 1, direction: null }))).toContain("техподдержку");
   });
 
@@ -62,7 +62,7 @@ describe("missingRequisites (спека containers, «Неполные рекв�
 });
 
 describe("ContainerDetailsModal — форма реквизитов (change #10)", () => {
-  it("BR-018: индекс, способ и направление доступны только как списки", () => {
+  it("Scenario: Ручной ввод направления запрещён — индекс, способ и направление доступны только как списки", () => {
     const html = renderToStaticMarkup(<ContainerDetailsModal container={containerFixture({ id: 7 })}
       warning={null} onClose={() => undefined} />);
     for (const title of ["Индекс назначения", "Способ пересылки", "Направление"]) {
