@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import {
+  CONTAINER_KIND_RPO_GROUP,
   CONTAINER_CATEGORY_OPTIONS as CATEGORY_OPTIONS,
   CONTAINER_CONTENT_KIND_OPTIONS as CONTENT_KIND_OPTIONS,
   CONTAINER_KIND_OPTIONS as KIND_OPTIONS,
@@ -10,6 +11,8 @@ import type { Container } from "../shared/types";
 import { Button, Input, Modal, WarningBanner } from "../ui";
 import { saveContainerDetails } from "./containerActions";
 import { missingRequisites } from "./requisites";
+
+import { DispatchFields, type DispatchChoice } from "./DispatchFields";
 
 type Props = {
   container: Container;
@@ -26,6 +29,9 @@ type Props = {
  * Сохранение — PUT /api/containers/{id}/details; ошибки API — баннер в модалке.
  */
 export function ContainerDetailsModal({ container, warning, readOnly = false, onClose }: Props) {
+  const group = container.container_kind === CONTAINER_KIND_RPO_GROUP;
+  const [route, setRoute] = useState<DispatchChoice>({ destination_index: container.destination_index ?? null, delivery_method: container.delivery_method ?? null, direction: container.direction ?? null });
+  const [routeTouched, setRouteTouched] = useState(false);
   const [contentKind, setContentKind] = useState(container.content_kind ?? "");
   const [category, setCategory] = useState(container.category ?? "");
   const [categoryTouched, setCategoryTouched] = useState(false);
@@ -43,6 +49,7 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
     e.preventDefault();
     setSaving(true);
     const failure = await saveContainerDetails(container.id, {
+      ...(routeTouched ? { route } : {}),
       content_kind: contentKind || null,
       // Без явного выбора не перезаписываем авто-категорию её старым отображением.
       ...(categoryTouched ? { category: category || null } : {}),
@@ -72,6 +79,8 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
         </WarningBanner>
       )}
       <form className="ui-form" onSubmit={(e) => void submit(e)}>
+        <DispatchFields value={route} readOnly={readOnly} onChange={next => { setRoute(next); setRouteTouched(true); }} />
+        {!group && <>
         <label>
           {t("containers.details.contentKind")}
           <select value={contentKind} disabled={readOnly} onChange={(e) => setContentKind(e.target.value)}>
@@ -132,6 +141,7 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
             onChange={(e) => setTaraWeight(e.target.value)}
           />
         </label>
+        </>}
         {!readOnly && (
           <Button type="submit" disabled={saving}>
             {t("containers.details.save")}

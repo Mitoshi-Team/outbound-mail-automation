@@ -23,14 +23,7 @@ import { defaultMaxWeightG } from "./kindLimits";
 import { parseWeightLimitG } from "./parseWeightLimit";
 import { suggestAlternativeContainer } from "./suggestAlternative";
 
-// Демо-план направлений — синтетика (BR-014): направление выбирает оператор (BR-002),
-// ручной ввод запрещён (BR-018); реальный план направлений — change #12
-const DIRECTION_OPTIONS = [
-  "Москва 101000",
-  "Санкт-Петербург 190000",
-  "Казань 420000",
-  "Новосибирск 630000",
-];
+import { DispatchFields, EMPTY_CHOICE, type DispatchChoice } from "./DispatchFields";
 
 type ActionsViewProps = {
   container: Container;
@@ -72,9 +65,7 @@ export function ContainerActionsView({
   onRemove,
 }: ActionsViewProps) {
   if (container.container_kind === CONTAINER_KIND_RPO_GROUP) {
-    // Реквизиты «Без тары» ставит система (руководство СИП п. 3.1.2.3), закрытие
-    // группе не нужно — ф.16 печатается в панели документов
-    return null;
+    return <Button type="button" variant="secondary" onClick={onDetails}>{t("dispatch.direction")}</Button>;
   }
 
   const alreadyInside =
@@ -148,7 +139,7 @@ export function ContainersPanel() {
 
   const [contentKind, setContentKind] = useState<string>(CONTAINER_CONTENT_KIND_OPTIONS[0]);
   const [kind, setKind] = useState<string>(KIND_OPTIONS[2]); // ящик — самая ходовая тара (BR-001)
-  const [direction, setDirection] = useState(DIRECTION_OPTIONS[0]);
+  const [route, setRoute] = useState<DispatchChoice>(EMPTY_CHOICE);
   const [taraModel, setTaraModel] = useState("");
   // Лимит предзаполнен справочным значением вида тары (BR-003): оператор видит
   // его до создания и может изменить; пустое поле → лимит подставит бэкенд.
@@ -185,7 +176,7 @@ export function ContainersPanel() {
     const ok = await createContainer({
       content_kind: contentKind,
       container_kind: kind,
-      direction,
+      route,
       ...(taraModel.trim() ? { tara_model: taraModel.trim() } : {}),
       max_weight_raw: maxWeight,
     });
@@ -224,7 +215,10 @@ export function ContainersPanel() {
           className="panel-heading__add"
           aria-label={t("containers.create.open")}
           title={t("containers.create.open")}
-          onClick={() => setCreateOpen(true)}
+          onClick={() => {
+            setRoute({ destination_index: shipment?.destination_index ?? null, delivery_method: shipment?.delivery_method ?? null, direction: null });
+            setCreateOpen(true);
+          }}
         >
           +
         </Button>
@@ -305,17 +299,7 @@ export function ContainersPanel() {
               ))}
             </select>
           </label>
-          <label>
-            {t("containers.create.direction")}
-            <select value={direction} onChange={(e) => setDirection(e.target.value)}>
-              {DIRECTION_OPTIONS.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-              <option value="">{t("containers.direction.unset")}</option>
-            </select>
-          </label>
+          {createOpen && <DispatchFields value={route} onChange={setRoute} />}
           <label>
             {t("containers.create.taraModel")}
             <Input value={taraModel} onChange={(e) => setTaraModel(e.target.value)} />

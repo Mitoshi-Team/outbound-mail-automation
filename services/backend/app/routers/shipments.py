@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.models import Shipment
 from app.reference import is_oversize_weight_g
+from app.routers.dispatch_plan import demo_index
 from app.schemas import ShipmentListOut, ShipmentOut
 
 router = APIRouter(prefix="/api/shipments", tags=["1. Идентификация и проверка"])
@@ -20,6 +21,7 @@ async def get_shipment(barcode: str, session: AsyncSession = Depends(get_session
     # в тестовой БД заказчика его нет — поэтому проставляем явно, а не валидируем ORM-объект.
     return ShipmentOut(
         barcode=shipment.barcode,
+        destination_index=shipment.destination_index or demo_index(shipment.barcode),
         mail_kind=shipment.mail_kind,
         weight_g=shipment.weight_g,
         short_name=shipment.short_name,

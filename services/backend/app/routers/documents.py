@@ -276,4 +276,7 @@ async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTML
         [c.container_kind for c in containers],
         [(b, kind_by_barcode.get(b)) for b in barcodes],
     )
-    return HTMLResponse(render_invoice_html(container_rows=container_rows, shipment_rows=shipment_rows))
+    directions = sorted({c.direction for c in containers if c.direction})
+    return HTMLResponse(render_invoice_html(
+        container_rows=container_rows, shipment_rows=shipment_rows, directions=tuple(directions)
+    ))

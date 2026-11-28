@@ -22,7 +22,7 @@ function containerFixture(partial: Partial<Container> & Pick<Container, "id">): 
     category: "заказная",
     container_kind: "ящик",
     barcode: "8200000000000001",
-    direction: null,
+    direction: "Москва 101000", destination_index: "101000", delivery_method: "Наземный",
     label_printed: false,
     content_kind: "С рег. отправлениями",
     tara_model: "П-II-01",
@@ -42,6 +42,10 @@ beforeEach(() => {
 });
 
 describe("missingRequisites (спека containers, «Неполные реквизиты»)", () => {
+  it("BR-018: без выбранного направления закрытие блокируется с подсказкой", () => {
+    expect(incompleteRequisitesMessage(containerFixture({ id: 1, direction: null }))).toContain("техподдержку");
+  });
+
   it("полные реквизиты — закрытие не блокируется", () => {
     expect(missingRequisites(containerFixture({ id: 1 }))).toEqual([]);
     expect(incompleteRequisitesMessage(containerFixture({ id: 1 }))).toBeNull();
@@ -58,6 +62,14 @@ describe("missingRequisites (спека containers, «Неполные рекв�
 });
 
 describe("ContainerDetailsModal — форма реквизитов (change #10)", () => {
+  it("BR-018: индекс, способ и направление доступны только как списки", () => {
+    const html = renderToStaticMarkup(<ContainerDetailsModal container={containerFixture({ id: 7 })}
+      warning={null} onClose={() => undefined} />);
+    for (const title of ["Индекс назначения", "Способ пересылки", "Направление"]) {
+      expect(html).toContain(title + "<select");
+    }
+  });
+
   it("показывает текущие реквизиты ёмкости", () => {
     const html = renderToStaticMarkup(
       <ContainerDetailsModal container={containerFixture({ id: 3 })} warning={null} onClose={() => undefined} />,

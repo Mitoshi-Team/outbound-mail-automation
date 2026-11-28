@@ -47,7 +47,7 @@ def create_container(
 ) -> dict:
     res = client.post(
         "/api/containers",
-        json={"container_kind": kind, "content_kind": content_kind},
+        json={"container_kind": kind, "content_kind": content_kind, "destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"},
     )
     assert res.status_code == 200, res.text
     return res.json()
@@ -501,6 +501,7 @@ def test_return_requiring_rpo_reopen_conflicts_with_new_open_group(
     for barcode in shipments:
         accepted = add_item(client, previous_id, barcode, oversize)
         assert accepted.status_code == 200, accepted.text
+    assert client.put(f"/api/containers/{previous_id}/details", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).status_code == 200
     assert client.post(f"/api/containers/{previous_id}/close").status_code == 200
     current = client.post("/api/containers/rpo-group")
     assert current.status_code == 200, current.text
@@ -517,6 +518,7 @@ def test_return_requiring_rpo_reopen_conflicts_with_new_open_group(
     assert client.get(f"/api/containers/{current_id}").json()["status"] == "open"
 
     # После устранения конфликта тот же возврат разрешён: прежняя группа открывается.
+    assert client.put(f"/api/containers/{current_id}/details", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).status_code == 200
     assert client.post(f"/api/containers/{current_id}/close").status_code == 200
     returned = client.delete(f"/api/containers/{previous_id}/items/IN261116000102")
     assert returned.status_code == 200, returned.text

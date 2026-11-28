@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from app.config import get_settings
 from app.db import engine, ensure_schema_columns, schema_state, session_factory
 from app.models import Base
-from app.routers import containers, documents, shipments
+from app.routers import containers, dispatch_plan, documents, shipments
 from app.seed import load_demo_containers_if_empty, load_test_db_if_empty
 
 logging.basicConfig(level=logging.INFO)
@@ -30,6 +30,7 @@ async def lifespan(app: FastAPI):
                 migration.merged_rpo_duplicates,
             )
         async with session_factory() as session:
+            await dispatch_plan.seed_dispatch_plan(session)
             loaded = await load_test_db_if_empty(session, get_settings().test_db_csv)
             if loaded:
                 logger.info("Тестовая БД загружена: %d отправлений", loaded)
@@ -57,6 +58,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.include_router(dispatch_plan.router)
 app.include_router(shipments.router)
 app.include_router(containers.router)
 app.include_router(documents.router)

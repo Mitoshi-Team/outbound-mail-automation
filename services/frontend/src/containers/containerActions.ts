@@ -1,3 +1,4 @@
+import type { DispatchChoice } from "./DispatchFields";
 import { api } from "../shared/api/client";
 import { extractDetail } from "../shared/api/extractDetail";
 import { t } from "../shared/i18n";
@@ -29,7 +30,7 @@ export interface NewContainer {
   /** По виду вложения бэкенд определяет категорию автоматически (BR-024). */
   content_kind: string;
   /** Направление — выбор оператора из плана (BR-002); пустая строка = не указано */
-  direction?: string;
+  route?: DispatchChoice;
   tara_model?: string;
   /** Лимит массы как введён оператором; пустая строка = справочный лимит
    * по виду тары подставит бэкенд (BR-003, см. kindLimits.ts) */
@@ -59,7 +60,7 @@ export async function createContainer(input: NewContainer): Promise<boolean> {
       content_kind: input.content_kind,
       // Масса тары вводится в реквизитах (change #10); новая ёмкость пустая — тара по умолчанию 0
       tara_weight_g: 0,
-      ...(input.direction ? { direction: input.direction } : {}),
+      ...input.route,
       ...(input.tara_model ? { tara_model: input.tara_model } : {}),
       ...(limit.value != null ? { max_weight_g: limit.value } : {}),
     },
@@ -161,6 +162,7 @@ export async function closeContainer(containerId: number): Promise<void> {
 }
 
 export interface ContainerDetailsInput {
+  route?: DispatchChoice;
   content_kind: string | null;
   /** undefined — оператор не менял категорию; null — пересчитать по BR-024. */
   category?: string | null;
@@ -187,6 +189,7 @@ export async function saveContainerDetails(
   const { error } = await api.PUT("/api/containers/{container_id}/details", {
     params: { path: { container_id: containerId } },
     body: {
+      ...input.route,
       content_kind: input.content_kind,
       ...(input.category !== undefined ? { category: input.category } : {}),
       container_kind: input.container_kind,

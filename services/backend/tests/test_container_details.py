@@ -18,6 +18,7 @@ from app.reference import PHYSICAL_MAX_WEIGHT_G
 from app.rendering import WATERMARK_TEXT
 
 FULL_DETAILS = {
+    "destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000",
     "content_kind": "С рег. отправлениями",
     "tara_model": "П-II-01",
     "tara_number": "00417731",
@@ -248,6 +249,7 @@ def test_rpo_group_created_without_limit_and_reused(client: TestClient) -> None:
     assert second.json()["id"] == body["id"]  # переиспользована, дубля нет
 
     # После закрытия группы новая операция создаёт следующую группу
+    assert client.put(f"/api/containers/{body['id']}/details", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).status_code == 200
     assert client.post(f"/api/containers/{body['id']}/close").status_code == 200
     third = client.post("/api/containers/rpo-group")
     assert third.json()["id"] != body["id"]

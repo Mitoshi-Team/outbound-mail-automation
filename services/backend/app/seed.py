@@ -4,6 +4,7 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.routers.dispatch_plan import demo_index
 from app.models import Container, Shipment
 from app.reference import KIND_MAX_WEIGHT_G
 from app.routers.containers import generate_container_barcode
@@ -71,6 +72,7 @@ async def load_test_db_if_empty(session: AsyncSession, csv_path: str) -> int:
     shipments = [
         Shipment(
             barcode=row["Штриховой идентификатор отправления"].strip(),
+            destination_index=row.get("Индекс назначения") or demo_index(row["Штриховой идентификатор отправления"].strip()),
             mail_kind=row["Вид отправления"].strip(),
             weight_g=int(row["Вес, г"] or 0),
             short_name=row["Сокращенное наименование"].strip() or None,
@@ -103,6 +105,8 @@ async def load_demo_containers_if_empty(session: AsyncSession) -> int:
             category=spec["category"],
             container_kind=str(spec["container_kind"]),
             direction=str(spec["direction"]),
+            destination_index=str(spec["direction"]).split()[-1],
+            delivery_method="Наземный",
             content_kind=str(spec["content_kind"]),
             tara_model=str(spec["tara_model"]),
             tara_number=str(spec["tara_number"]),

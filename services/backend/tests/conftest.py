@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.db import get_session
 from app.main import app
+from app.routers.dispatch_plan import seed_dispatch_plan
 from app.models import Base
 
 
@@ -25,6 +26,9 @@ def session_factory(tmp_path) -> Iterator[async_sessionmaker[AsyncSession]]:
     async def create_schema() -> None:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+
+        async with factory() as session:
+            await seed_dispatch_plan(session)
 
     asyncio.run(create_schema())
     try:

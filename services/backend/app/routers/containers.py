@@ -20,6 +20,7 @@ from app.reference import (
     derive_container_category,
     is_oversize_weight_g,
 )
+from app.routers.dispatch_plan import NO_ROUTE, check_direction
 from app.schemas import ContainerDetailsIn, ContainerItemOut, ContainerOut, ContainersListOut
 
 router = APIRouter(prefix="/api/containers", tags=["2. Формирование ёмкостей"])
@@ -46,7 +47,9 @@ class ContainerIn(BaseModel):
     category: str | None = None
     container_kind: str  # мешок / ящик / коробка / контейнер / паллета...
     # Направление — выбор оператора из плана направлений (BR-002, BR-018)
-    direction: str | None = None
+    destination_index: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+    delivery_method: str | None = Field(default=None, max_length=50)
+    direction: str | None = Field(default=None, max_length=255)
     # Вид вложения определяет алгоритм категории; у legacy-записей может быть NULL
     content_kind: str | None = None
     tara_model: str | None = None
@@ -113,6 +116,8 @@ def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
         id=c.id,
         barcode=c.barcode,
         direction=c.direction,
+        destination_index=c.destination_index,
+        delivery_method=c.delivery_method,
         category=c.category,
         container_kind=c.container_kind,
         content_kind=c.content_kind,
@@ -169,8 +174,10 @@ async def create_container(
     _validate_content_kind(content_kind)
     data = payload.model_dump()
     data["container_kind"] = container_kind
-    for str_field in ("direction", "content_kind", "tara_model", "tara_number", "seal_number"):
+    for str_field in ("direction", "delivery_method", "content_kind", "tara_model", "tara_number", "seal_number"):
         data[str_field] = _clean_str(data[str_field])
+    if data["direction"]:
+        await check_direction(session, payload.destination_index, payload.delivery_method, data["direction"])
     if data["max_weight_g"] is None:
         # Лимит не задан — подставляем справочный по виду тары (BR-003)
         reference_limit = KIND_MAX_WEIGHT_G.get(data["container_kind"])
@@ -360,12 +367,20 @@ async def update_container_details(
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
-    if payload.container_kind == RPO_GROUP_KIND:
+    if payload.container_kind == RPO_GROUP_KIND and container.container_kind != RPO_GROUP_KIND:
         # RS-012: смена вида — обходной путь создания второй группы; блокируем
         raise HTTPException(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
         )
+    route_fields = {"direction", "destination_index", "delivery_method"}
+    if route_fields & payload.model_fields_set:
+        index = payload.destination_index if "destination_index" in payload.model_fields_set else container.destination_index
+        method = _clean_str(payload.delivery_method) if "delivery_method" in payload.model_fields_set else container.delivery_method
+        direction = _clean_str(payload.direction)
+        if direction:
+            await check_direction(session, index, method, direction)
+        container.destination_index, container.delivery_method, container.direction = index, method, direction
     content_kind = _clean_str(payload.content_kind)
     _validate_content_kind(content_kind)
 
@@ -657,6 +672,8 @@ async def close_container(container_id: int, session: AsyncSession = Depends(get
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
 
     missing = missing_requisites(container)
+    if not container.direction:
+        missing.append(NO_ROUTE)
     if missing:
         raise HTTPException(
             status_code=409,
@@ -666,6 +683,7 @@ async def close_container(container_id: int, session: AsyncSession = Depends(get
             ),
         )
 
+    await check_direction(session, container.destination_index, container.delivery_method, container.direction)
     items = await _container_items(container_id, session)
     shipments = await _shipments_for_items(items, session)
     rejection = composition_rejection(

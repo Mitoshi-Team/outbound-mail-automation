@@ -31,6 +31,9 @@ class SchemaMigrationResult:
 # без интерполяции пользовательского ввода (RSec-004).
 _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "barcode", "VARCHAR(16)"),
+    ("containers", "destination_index", "VARCHAR(6)"),
+    ("containers", "delivery_method", "VARCHAR(50)"),
+    ("shipments", "destination_index", "VARCHAR(6)"),
     ("containers", "direction", "VARCHAR(255)"),
     ("containers", "label_printed", "BOOLEAN NOT NULL DEFAULT FALSE"),
     # Реквизиты ёмкости change #10 (спека containers, «Реквизиты ёмкости»)

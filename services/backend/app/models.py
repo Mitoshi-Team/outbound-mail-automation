@@ -17,6 +17,7 @@ class Shipment(Base):
     __tablename__ = "shipments"
 
     barcode: Mapped[str] = mapped_column(String(14), primary_key=True)
+    destination_index: Mapped[str | None] = mapped_column(String(6))
     mail_kind: Mapped[str] = mapped_column(String(100))
     weight_g: Mapped[int] = mapped_column(BigInteger)
     short_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -48,6 +49,8 @@ class Container(Base):
     barcode: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True)
     # Направление — выбор оператора (BR-002); в тестовой БД плана направлений нет,
     # для демо значения — синтетические (BR-014), справочник направлений — change #12
+    destination_index: Mapped[str | None] = mapped_column(String(6))
+    delivery_method: Mapped[str | None] = mapped_column(String(50))
     direction: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # BR-024: NULL у пустой регистрируемой ёмкости — категория определится по составу
     category: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -84,3 +87,15 @@ class ContainerItem(Base):
     container_id: Mapped[int] = mapped_column(BigInteger, index=True)
     shipment_barcode: Mapped[str] = mapped_column(String(14))
     weight_g: Mapped[int] = mapped_column(BigInteger)
+
+class DispatchPlan(Base):
+    """Диапазоны фиксированной длины, включая точный индекс (start == end)."""
+    __tablename__ = "dispatch_plan"
+    __table_args__ = (UniqueConstraint("index_start", "index_end", "method", "direction"),)
+
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True)
+    index_start: Mapped[str] = mapped_column(String(6))
+    index_end: Mapped[str] = mapped_column(String(6))
+    method: Mapped[str] = mapped_column(String(50), index=True)
+    direction: Mapped[str] = mapped_column(String(255))
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=False)

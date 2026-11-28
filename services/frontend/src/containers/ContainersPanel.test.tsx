@@ -74,10 +74,11 @@ describe("ContainerActionsView — действия по состоянию ём
     expect(html).toContain("Реквизиты");
   });
 
-  it("группа РПО — действий нет: ф.16 печатается в панели документов (BR-004)", () => {
+  it("группа РПО — только выбор направления: ф.16 печатается в панели документов (BR-004)", () => {
     const html = renderActions(containerFixture({ id: 3, container_kind: "группа РПО" }));
 
-    expect(html).toBe("");
+    expect(html).toContain("Направление");
+    expect(html).not.toContain("Закрыть ёмкость");
   });
 
   it("без проверенного отправления вложение заблокировано с подсказкой (SC-001)", () => {

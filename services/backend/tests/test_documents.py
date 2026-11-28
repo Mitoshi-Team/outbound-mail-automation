@@ -28,11 +28,14 @@ def create_container(
 ) -> int:
     # Реквизиты заданы сразу: закрытие требует полные обязательные реквизиты
     # (спека containers, change #10); категорию вычисляет BR-024.
+    direction = direction or "Москва 101000"
     res = client.post(
         "/api/containers",
         json={
             "container_kind": kind,
             "direction": direction,
+            "destination_index": direction.split()[-1],
+            "delivery_method": "Наземный",
             "content_kind": "С рег. отправлениями",
             "tara_model": "П-II-01",
         },
@@ -77,7 +80,7 @@ def test_create_container_generates_barcode_and_direction(client: TestClient) ->
     """ШИ ёмкости — 16 цифр (BR-007), направление сохраняется (BR-002)."""
     res = client.post(
         "/api/containers",
-        json={"container_kind": "ящик", "direction": "Москва 101000"},
+        json={"container_kind": "ящик", "destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"},
     )
     assert res.status_code == 200, res.text
     body = res.json()

@@ -42,6 +42,7 @@ def create_container(client: TestClient, max_weight_g: int | None = BOX_MAX_WEIG
     res = client.post(
         "/api/containers",
         json={
+            "destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000",
             "container_kind": CONTAINER_KIND_BOX,
             "content_kind": "С рег. отправлениями",
             "tara_model": "П-II-01",
