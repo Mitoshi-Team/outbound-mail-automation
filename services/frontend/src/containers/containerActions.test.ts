@@ -160,6 +160,8 @@ describe("saveContainerDetails — реквизиты ёмкости (change #10
   });
 });
 
+const rpoRoute = { destination_index: "101000", delivery_method: "Наземный", direction: "Москва 101000" };
+
 describe("sendToRpoGroup — негабарит в виртуальную группу (BR-004, SC-010)", () => {
   it("переиспользует открытую группу и вкладывает отправление (RS-012)", async () => {
     postMock
@@ -180,15 +182,15 @@ describe("sendToRpoGroup — негабарит в виртуальную гру
       status: "найдено",
     });
 
-    await sendToRpoGroup();
+    await sendToRpoGroup(rpoRoute);
 
     const posts = postMock.mock.calls as unknown as [string, unknown][];
-    expect(posts[0][0]).toBe("/api/containers/rpo-group");
+    expect(posts[0]).toEqual(["/api/containers/rpo-group", { body: rpoRoute }]);
     expect(posts[1][0]).toBe("/api/containers/{container_id}/items");
   });
 
   it("без проверенного отправления — ничего не отправляется", async () => {
-    await sendToRpoGroup();
+    await sendToRpoGroup(rpoRoute);
     expect(postMock).not.toHaveBeenCalled();
   });
 
@@ -216,7 +218,7 @@ describe("sendToRpoGroup — негабарит в виртуальную гру
     };
     useAppStore.getState().setShipment(original);
 
-    const pending = sendToRpoGroup();
+    const pending = sendToRpoGroup(rpoRoute);
     useAppStore.getState().setShipment({
       ...original,
       barcode: "IN261116000002",

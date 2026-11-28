@@ -32,6 +32,7 @@ def seed_shipment(
                     mail_kind=mail_kind,
                     category=category,
                     weight_g=weight_g,
+                    destination_index="101000", delivery_method="Наземный",
                 )
             )
             await session.commit()
@@ -495,15 +496,14 @@ def test_return_requiring_rpo_reopen_conflicts_with_new_open_group(
             category=category,
             weight_g=oversize,
         )
-    previous = client.post("/api/containers/rpo-group")
+    previous = client.post("/api/containers/rpo-group", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"})
     assert previous.status_code == 200, previous.text
     previous_id = previous.json()["id"]
     for barcode in shipments:
         accepted = add_item(client, previous_id, barcode, oversize)
         assert accepted.status_code == 200, accepted.text
-    assert client.put(f"/api/containers/{previous_id}/details", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).status_code == 200
     assert client.post(f"/api/containers/{previous_id}/close").status_code == 200
-    current = client.post("/api/containers/rpo-group")
+    current = client.post("/api/containers/rpo-group", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"})
     assert current.status_code == 200, current.text
     current_id = current.json()["id"]
     assert current_id != previous_id
@@ -518,7 +518,6 @@ def test_return_requiring_rpo_reopen_conflicts_with_new_open_group(
     assert client.get(f"/api/containers/{current_id}").json()["status"] == "open"
 
     # После устранения конфликта тот же возврат разрешён: прежняя группа открывается.
-    assert client.put(f"/api/containers/{current_id}/details", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).status_code == 200
     assert client.post(f"/api/containers/{current_id}/close").status_code == 200
     returned = client.delete(f"/api/containers/{previous_id}/items/IN261116000102")
     assert returned.status_code == 200, returned.text
@@ -549,7 +548,7 @@ def test_invoice_excludes_reopened_draft_and_keeps_open_rpo_group(
         category="Заказное",
         weight_g=oversize,
     )
-    group = client.post("/api/containers/rpo-group")
+    group = client.post("/api/containers/rpo-group", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"})
     assert group.status_code == 200, group.text
     accepted = add_item(client, group.json()["id"], "IN261116000104", oversize)
     assert accepted.status_code == 200, accepted.text

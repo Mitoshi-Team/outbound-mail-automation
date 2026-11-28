@@ -12,9 +12,9 @@ export interface DispatchChoice {
 export const EMPTY_CHOICE: DispatchChoice = { destination_index: null, delivery_method: null, direction: null };
 
 
-type Props = { value: DispatchChoice; onChange: (value: DispatchChoice) => void; readOnly?: boolean };
+type Props = { value: DispatchChoice; onChange: (value: DispatchChoice) => void; readOnly?: boolean; lockCriteria?: boolean };
 
-export function DispatchFields({ value, onChange, readOnly }: Props) {
+export function DispatchFields({ value, onChange, readOnly, lockCriteria = false }: Props) {
   const [indices, setIndices] = useState<string[]>([]);
   const [methods, setMethods] = useState<string[]>([]);
   const [options, setOptions] = useState<string[] | null>(null);
@@ -53,12 +53,12 @@ export function DispatchFields({ value, onChange, readOnly }: Props) {
   if (readOnly) return <p>{t("dispatch.direction")}: {direction ?? "—"} · {index ?? "—"} · {method ?? "—"}</p>;
   return <fieldset><legend>{t("dispatch.title")}</legend>
     <small>{t("dispatch.demo")}</small>
-    <label>{t("dispatch.index")}<select value={index ?? ""} onChange={e => {
+    <label>{t("dispatch.index")}<select disabled={lockCriteria} value={index ?? ""} onChange={e => {
       setOptions(null); onChange({ ...value, destination_index: e.target.value || null, direction: null });
     }}><option value="">{t("dispatch.chooseIndex")}</option>
       {[...new Set([...(index ? [index] : []), ...indices])].map(i => <option key={i}>{i}</option>)}
     </select></label>
-    <label>{t("dispatch.method")}<select value={method ?? ""} onChange={e => {
+    <label>{t("dispatch.method")}<select disabled={lockCriteria} value={method ?? ""} onChange={e => {
       setOptions(null); onChange({ ...value, delivery_method: e.target.value || null, direction: null });
     }}><option value="">{t("dispatch.chooseMethod")}</option>
       {[...new Set([...(method ? [method] : []), ...methods])].map(m => <option key={m}>{m}</option>)}

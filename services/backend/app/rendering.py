@@ -132,10 +132,10 @@ def render_invoice_html(
     *,
     container_rows: list[tuple[str, int]],
     shipment_rows: list[tuple[str, int]],
-    directions: tuple[str, ...] = (),
+    trip_destination: str,
     reprint: bool = False,
 ) -> str:
-    """Накладная ф.23а — количества по видам (BR-010) и направления партии.
+    """Накладная ф.23а — количества по видам (BR-010) и пункт назначения рейса.
 
     Штриховые идентификаторы в накладную не включаются: водитель принимает
     почту по счёту (BR-010).
@@ -153,7 +153,7 @@ def render_invoice_html(
     title = f"{INVOICE_TITLE} {time.strftime('%d.%m.%Y')}"
     body = f"""
     <h1>{escape(INVOICE_TITLE)}</h1>
-    <p>Направления: {escape(", ".join(directions) or DIRECTION_ABSENT)}</p>
+    <p><strong>В адрес</strong> {escape(trip_destination)}</p>
     <p class="subtitle">{escape(INVOICE_NO_DIRECTIONS_TITLE)} · сформирована {escape(generated)} · {escape(SYNTHETIC_NOTICE)}</p>
     <table>
       <tr><th>Ёмкости по видам</th><th>Количество</th></tr>

@@ -4,7 +4,7 @@
 iframe и печатает средствами браузера (PDF). Первичная печать ярлыка — POST
 (фиксирует «ярлык напечатан»), повторная — GET того же шаблона с водяным
 знаком «копия · повторная печать» (BR-016, правка формулировки). Накладная
-ф.23а содержит сводные количества (BR-010) и направления партии (change #24).
+ф.23а содержит сводные количества (BR-010) и пункт назначения рейса (change #24).
 
 Вес брутто ярлыка — общая масса ёмкости weight_g: тара + вложения (BR-015,
 масса тары вводится оператором в реквизитах ёмкости, change #10).
@@ -19,6 +19,8 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.routers.dispatch_plan import check_direction
 from app.db import get_session
 from app.marks import container_marks
 from app.models import Container, ContainerItem, Shipment
@@ -175,6 +177,7 @@ async def _load_f16_context(
             status_code=409,
             detail="Ф.16 формируется на группу РПО (BR-004) — для ёмкости печатается ярлык",
         )
+    await check_direction(session, container.destination_index, container.delivery_method, container.direction)
     items = (
         (
             await session.execute(
@@ -231,7 +234,7 @@ async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_ses
 
 @router.get("/outgoing-invoice", response_class=HTMLResponse)
 async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTMLResponse:
-    """Накладная ф.23а на сформированную почту — только количества (BR-010/029)."""
+    """Накладная ф.23а на сформированную почту с адресатом рейса и сводными количествами (BR-010/029)."""
     # BR-029: физическая ёмкость сформирована, когда напечатан её ярлык;
     # открытие и сброс ярлыка после возврата исключают её из накладной. Группы
     # РПО не имеют ярлыков и учитываются всегда, включая открытые.
@@ -277,7 +280,7 @@ async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTML
         [c.container_kind for c in containers],
         [(b, kind_by_barcode.get(b)) for b in barcodes],
     )
-    directions = sorted({c.direction for c in containers if c.direction})
+    settings = get_settings()
     return HTMLResponse(render_invoice_html(
-        container_rows=container_rows, shipment_rows=shipment_rows, directions=tuple(directions)
+        container_rows=container_rows, shipment_rows=shipment_rows, trip_destination=f"{settings.trip_destination_index} {settings.trip_destination_name}"
     ))

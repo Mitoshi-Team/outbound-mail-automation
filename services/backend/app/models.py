@@ -34,8 +34,8 @@ class Container(Base):
     # ловит только СУБД. Значения предиката — константы из app/reference.py.
     __table_args__ = (
         Index(
-            "uq_one_open_rpo_group",
-            "container_kind",
+            "uq_open_rpo_group_per_direction",
+            text("(COALESCE(direction, ''))"),
             unique=True,
             postgresql_where=text("container_kind = 'группа РПО' AND status = 'open'"),
             sqlite_where=text("container_kind = 'группа РПО' AND status = 'open'"),

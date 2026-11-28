@@ -106,7 +106,7 @@ export interface paths {
          * Ensure Rpo Group
          * @description Виртуальная группа РПО для негабарита (BR-004, SC-010).
          *
-         *     RS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.
+         *     RS-012: одна открытая группа на направление, включая черновик без направления.
          *     Гонку параллельных запросов ловит partial unique index в БД. Руководство
          *     СИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»
          *     ставится системой.
@@ -738,7 +738,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContainerDetailsIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -747,6 +751,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContainerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

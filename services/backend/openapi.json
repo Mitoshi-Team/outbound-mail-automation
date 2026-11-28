@@ -255,8 +255,25 @@
           "2. Формирование ёмкостей"
         ],
         "summary": "Ensure Rpo Group",
-        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.\nГонку параллельных запросов ловит partial unique index в БД. Руководство\nСИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»\nставится системой.",
+        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: одна открытая группа на направление, включая черновик без направления.\nГонку параллельных запросов ловит partial unique index в БД. Руководство\nСИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»\nставится системой.",
         "operationId": "ensure_rpo_group_api_containers_rpo_group_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContainerDetailsIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -264,6 +281,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ContainerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

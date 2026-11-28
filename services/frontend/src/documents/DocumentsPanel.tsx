@@ -95,12 +95,12 @@ export function DocumentsView({
                 <div className="document-card__title">
                   №{g.id} · {g.container_kind}
                 </div>
-                <div className="document-card__note">{t("documents.f16OpenRpo")}</div>
+                <div className="document-card__note">{g.direction ?? t("dispatch.required")}</div>
                 <div className="document-card__actions">
-                  <Button type="button" onClick={() => onPrintF16(g.id, false)}>
+                  <Button type="button" disabled={!g.direction || !g.destination_index || !g.delivery_method} onClick={() => onPrintF16(g.id, false)}>
                     {t("documents.printF16")}
                   </Button>
-                  <Button type="button" variant="secondary" onClick={() => onPrintF16(g.id, true)}>
+                  <Button type="button" variant="secondary" disabled={!g.direction || !g.destination_index || !g.delivery_method} onClick={() => onPrintF16(g.id, true)}>
                     {t("documents.reprintF16")}
                   </Button>
                 </div>

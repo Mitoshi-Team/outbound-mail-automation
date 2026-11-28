@@ -213,19 +213,20 @@ export async function saveContainerDetails(
  * Отправление фиксируется в момент старта (RS-014): скан следующего ШИ, пока
  * создаётся группа, не подменяет вложение (регрессия ревью PR #19).
  */
-export async function sendToRpoGroup(): Promise<void> {
-  const { shipment, setContainerWarning } = useAppStore.getState();
-  if (!shipment) return;
+export async function sendToRpoGroup(route: DispatchChoice, shipment = useAppStore.getState().shipment): Promise<boolean> {
+  const { setContainerWarning } = useAppStore.getState();
+  if (!shipment) return false;
 
-  const { data, error } = await api.POST("/api/containers/rpo-group");
+  const { data, error } = await api.POST("/api/containers/rpo-group", { body: route });
   if (error !== undefined || !data) {
     setContainerWarning({
       message: extractDetail(error),
       containerId: -1,
       itemWeightG: shipment.weight_g,
     });
-    return;
+    return false;
   }
   // Вложение — тот же контракт, что и для физических ёмкостей; лимита у группы нет (BR-003)
   await addItemToContainer(data.id, shipment);
+  return !useAppStore.getState().containerWarning;
 }

@@ -65,7 +65,10 @@ export function ContainerActionsView({
   onRemove,
 }: ActionsViewProps) {
   if (container.container_kind === CONTAINER_KIND_RPO_GROUP) {
-    return <Button type="button" variant="secondary" onClick={onDetails}>{t("dispatch.direction")}</Button>;
+    return <div>
+      <Button type="button" variant="secondary" onClick={onDetails}>{t("dispatch.direction")}</Button>
+      {container.status === CONTAINER_STATUS.OPEN && <Button type="button" onClick={onClose}>{t("containers.close")}</Button>}
+    </div>;
   }
 
   const alreadyInside =
@@ -151,6 +154,9 @@ export function ContainersPanel() {
   const [detailsWarning, setDetailsWarning] = useState<string | null>(null);
   // Создание ёмкости — в модалке по кнопке «+» (issue #12: на странице только список)
   const [createOpen, setCreateOpen] = useState(false);
+  const [rpoShipment, setRpoShipment] = useState<Shipment | null>(null);
+  const [rpoRoute, setRpoRoute] = useState<DispatchChoice>(EMPTY_CHOICE);
+  const [rpoSaving, setRpoSaving] = useState(false);
 
   /** Смена вида тары: лимит обновляем на справочный, только если оператор
    * не ввёл своё значение (поле пустое или ещё равно справочному прошлого вида). */
@@ -228,7 +234,12 @@ export function ContainersPanel() {
         <WarningBanner tone="warning">
           <div>{t("containers.rpo.notice")}</div>
           <div>
-            <Button type="button" onClick={() => void sendToRpoGroup()}>
+            <Button type="button" onClick={() => {
+              if (!shipment) return;
+              setRpoShipment(shipment);
+              setRpoRoute({ destination_index: shipment.destination_index ?? null,
+                delivery_method: shipment.delivery_method ?? null, direction: null });
+            }}>
               {t("containers.rpo.action")}
             </Button>
           </div>
@@ -320,6 +331,24 @@ export function ContainersPanel() {
           </div>
         </form>
       </Modal>
+
+      {rpoShipment && <Modal open title={t("containers.rpo.action")}
+        onClose={() => { if (!rpoSaving) setRpoShipment(null); }}>
+        <form className="ui-form" onSubmit={async (event) => {
+          event.preventDefault();
+          setRpoSaving(true);
+          try {
+            if (await sendToRpoGroup(rpoRoute, rpoShipment)) setRpoShipment(null);
+          } finally {
+            setRpoSaving(false);
+          }
+        }}>
+          <p>{rpoShipment.barcode}</p>
+          <DispatchFields value={rpoRoute} onChange={setRpoRoute} lockCriteria />
+          {warning && <WarningBanner>{warning.message}</WarningBanner>}
+          <Button type="submit" disabled={!rpoRoute.direction || rpoSaving}>{t("containers.rpo.action")}</Button>
+        </form>
+      </Modal>}
 
       {detailsContainer && (
         <ContainerDetailsModal

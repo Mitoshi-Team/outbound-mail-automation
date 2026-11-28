@@ -37,7 +37,14 @@ def test_no_manual_direction_and_printed_forms(client):
     assert client.get(path).json()["direction"] == route["direction"]
     assert client.post(path + "/close").status_code == 200
     assert route["direction"] in client.post(f"/api/documents/containers/{cid}/label").text
-    assert route["direction"] in client.get("/api/documents/outgoing-invoice").text
+    other_route = {"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}
+    other = client.post("/api/containers", json=details | other_route).json()["id"]
+    assert other_route["direction"] in client.post(f"/api/documents/containers/{other}/label").text
+    invoice = client.get("/api/documents/outgoing-invoice").text
+    assert "В адрес</strong> 108970 Демонстрационный сортировочный центр" in invoice
+    assert route["direction"] not in invoice
+    assert other_route["direction"] not in invoice
+    assert "Всего ёмкостей</b></th><th>2" in invoice
 
 @pytest.mark.parametrize("index", ["10100", "1010000", "abcdef", "١٠١٠٠٠"])
 def test_invalid_index_rejected_before_lookup(client, index):
@@ -112,12 +119,55 @@ def test_changing_direction_invalidates_label_and_invoice_entry(client):
     invoice = "/api/documents/outgoing-invoice"
     assert route["direction"] in client.post(label).text
     assert client.put(path + "/details", json=route).json()["label_printed"] is True
-    assert route["direction"] in client.get(invoice).text
+    assert "Всего ёмкостей</b></th><th>1" in client.get(invoice).text
 
     new_direction = "Подольск 140960"
     updated = client.put(path + "/details", json=route | {"direction": new_direction})
     assert updated.status_code == 200
     assert updated.json()["label_printed"] is False
-    assert new_direction not in client.get(invoice).text
+    assert "Всего ёмкостей</b></th><th>0" in client.get(invoice).text
     assert new_direction in client.post(label).text
-    assert new_direction in client.get(invoice).text
+    assert "Всего ёмкостей</b></th><th>1" in client.get(invoice).text
+
+
+def test_rpo_groups_share_only_matching_direction(client, session_factory):
+    """Scenario: Группы РПО разделяются по направлению."""
+    from app.reference import PHYSICAL_MAX_WEIGHT_G
+
+    weight = PHYSICAL_MAX_WEIGHT_G + 1
+
+    async def seed():
+        async with session_factory() as session:
+            session.add(DispatchPlan(index_start="198261", index_end="198261",
+                method="Авиа", direction="Москва 101000", synthetic=True))
+            for barcode, index, method in [
+                ("1", "101000", "Наземный"), ("2", "198261", "Авиа"), ("3", "198261", "Наземный"),
+            ]:
+                session.add(Shipment(barcode=barcode, mail_kind="Посылка", category="Заказное",
+                    weight_g=weight, destination_index=index, delivery_method=method))
+            await session.commit()
+
+    asyncio.run(seed())
+    groups = "/api/containers/rpo-group"
+    first_route = {"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}
+    second_route = {"destination_index": "198261", "delivery_method": "Авиа", "direction": "Москва 101000"}
+    other_route = {"destination_index": "198261", "delivery_method": "Наземный", "direction": "Санкт-Петербург 190000"}
+    draft = client.post(groups).json()["id"]
+    draft_path = f"/api/containers/{draft}"
+    draft_f16 = f"/api/documents/containers/{draft}/f16"
+    assert client.post(draft_path + "/close").status_code == 409
+    assert client.post(draft_f16).status_code == 409
+    assert client.get(draft_f16).status_code == 409
+
+    first = client.post(groups, json=first_route).json()["id"]
+    assert client.post(groups, json=second_route).json()["id"] == first
+    other = client.post(groups, json=other_route).json()["id"]
+    assert first != other
+    path = f"/api/containers/{first}"
+    for barcode in ("1", "2"):
+        response = client.post(path + "/items", json={"shipment_barcode": barcode, "weight_g": weight})
+        assert response.status_code == 200, response.text
+    assert client.post(path + "/items", json={"shipment_barcode": "3", "weight_g": weight}).status_code == 409
+    assert client.post(f"/api/containers/{other}/items", json={"shipment_barcode": "3", "weight_g": weight}).status_code == 200
+    assert client.post(path + "/close").status_code == 200
+    assert first_route["direction"] in client.post(f"/api/documents/containers/{first}/f16").text
