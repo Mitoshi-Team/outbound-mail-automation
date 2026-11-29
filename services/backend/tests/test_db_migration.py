@@ -64,6 +64,14 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
             ).scalar()
             assert count == 1  # существующие данные не потеряны
 
+        # RS-013: колонка даты формирования ярлыка добавлена миграцией
+        async with engine.begin() as conn:
+            def _names(sync_conn) -> list[str]:
+                return [c["name"] for c in inspect(sync_conn).get_columns("containers")]
+
+            column_names = await conn.run_sync(_names)
+        assert "label_formed_at" in column_names
+
         # RS-012 (ревью PR #19): инвариант одной открытой группы РПО достроен
         async with engine.begin() as conn:
             def _indexes(sync_conn) -> list[tuple[str, bool]]:
@@ -74,6 +82,41 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
 
             indexes = await conn.run_sync(_indexes)
         assert ("uq_one_open_rpo_group", True) in indexes, indexes
+
+    asyncio.run(_check())
+    asyncio.run(engine.dispose())
+
+
+def test_migration_backfills_label_formed_at_for_printed(tmp_path) -> None:
+    """RS-013 (ревью PR #29, P2): у уже напечатанных ярлыков дата формирования
+    бэкфиллится (консервативно — момент миграции); непечатанные остаются NULL."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'formed.db'}")
+
+    async def _setup() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "CREATE TABLE containers (id INTEGER PRIMARY KEY, "
+                    "label_printed BOOLEAN NOT NULL DEFAULT FALSE)"
+                )
+            )
+            await conn.execute(
+                text("INSERT INTO containers (id, label_printed) VALUES (1, TRUE), (2, FALSE)")
+            )
+
+    asyncio.run(_setup())
+    asyncio.run(ensure_schema_columns(engine))
+
+    async def _check() -> None:
+        async with engine.begin() as conn:
+            rows = (
+                await conn.execute(
+                    text("SELECT id, label_formed_at FROM containers ORDER BY id")
+                )
+            ).all()
+        printed_formed_at, empty_formed_at = (row[1] for row in rows)
+        assert printed_formed_at is not None  # у напечатанного ярлыка дата есть
+        assert empty_formed_at is None  # непечатанная ёмкость — дата появится при печати
 
     asyncio.run(_check())
     asyncio.run(engine.dispose())
