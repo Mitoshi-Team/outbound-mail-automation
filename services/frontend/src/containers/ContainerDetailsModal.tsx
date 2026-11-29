@@ -119,6 +119,11 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (showClearConfirm) {
+      // Ревью PR #30 (п.2): Enter в поле не подтверждает очистку — только
+      // явный клик по «Сменить» (опасное действие не срабатывает неявно).
+      return;
+    }
     if (pendingClear !== null && !confirmingClear) {
       // Первое сохранение — только предупреждение; состав не меняется
       setError(null);
