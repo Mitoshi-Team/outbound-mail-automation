@@ -9,6 +9,7 @@
 import time
 
 from html import escape
+from typing import NamedTuple, Sequence
 
 # RS-010: конфигурационные константы печатных форм
 # BR-016: повторная печать помечается водяным знаком. Формулировка «копия ·
@@ -21,8 +22,37 @@ LABEL_TITLE = "Ярлык ёмкости"
 # выдумываем — форма видна заказчику (замечание ревью PR #15: «0-3а-п» нет в материалах кейса)
 INVOICE_TITLE = "Накладная ф.23а"
 F16_TITLE = "Накладная ф.16"
-INVOICE_NO_DIRECTIONS_TITLE = "Ведомость количеств"
 DIRECTION_ABSENT = "не указано"
+# «Дата и место формирования» (бланк ярлыка, поле 6 макета ф.23а): реквизита
+# ОПС формирования в модели прототипа нет — демо-значение согласовано с
+# демо-направлениями (синтетика разрешена, BR-014; пометка «вымышленные» на форме)
+FORMATION_PLACE = "101000 МОСКВА"
+
+
+def format_label_weight_g(gross_weight_g: int) -> str:
+    """Масса брутто ярлыка в формате «кг + г» официального образца: «4 кг 032 г» (BR-026)."""
+    return f"{gross_weight_g // 1000} кг {gross_weight_g % 1000:03d} г"
+
+
+def format_invoice_weight_g(weight_g: int) -> str:
+    """Вес в накладной — кг с тремя знаками после запятой; нулевой — «пусто» (BR-026).
+
+    Веса — целые граммы, поэтому формат точный без float. Подавательский вес
+    в модели прототипа не хранится: 0 означает «вес не указан» → «пусто»
+    (правило макета, reference/Накладные.txt, примечание о таблице почтовых вещей).
+    """
+    if weight_g <= 0:
+        return "пусто"
+    return f"{weight_g // 1000}.{weight_g % 1000:03d}"
+
+
+class InvoiceColumn(NamedTuple):
+    """Одна графа количеств ф.23а: заголовок, количество, суммарный вес (г)."""
+
+    title: str
+    count: int
+    weight_g: int
+
 
 _PRINT_CSS = """
   @page { margin: 12mm; }
@@ -49,50 +79,97 @@ _PRINT_CSS = """
                     border-radius: 12px; padding: 6px 20px; white-space: nowrap; font-weight: bold; }
 """
 
+# Официальный бланк ярлыка (reference/Ярлык_бланк.png): таблица 100×100 мм —
+# категория | отметка, «Куда», Пломба № | Тара №, масса брутто, ШИ + дата и
+# место формирования. @page задаёт размер листа при печати в PDF (BR-011)
+_LABEL_CSS = """
+  @page { size: 100mm 100mm; margin: 5mm; }
+  body { font-family: Arial, sans-serif; color: #000; margin: 0; }
+  @media screen { body { padding: 16px; box-sizing: border-box; } }
+  .label-grid { width: 100mm; height: 100mm; table-layout: fixed;
+                border-collapse: collapse; margin: 0 auto; }
+  .label-grid td { border: 2px solid #000; padding: 1.5mm 2mm;
+                   vertical-align: top; font-size: 10pt; }
+  .label-grid .hint { display: block; font-size: 7.5pt; font-style: italic; color: #333; }
+  .label-grid .value { font-weight: bold; }
+  .label-grid .cell-category { font-size: 12pt; font-weight: bold; letter-spacing: 1px; }
+  .label-grid .cell-weight { font-size: 11pt; }
+  .label-grid .cell-barcode { vertical-align: bottom; }
+  .label-grid .barcode { font-family: "Courier New", monospace; font-size: 13pt;
+                         letter-spacing: 1.5px; text-align: center; font-weight: bold;
+                         border-top: 2px solid #000; border-bottom: 2px solid #000;
+                         padding: 2mm 0; margin-bottom: 1mm; }
+  .label-grid .cell-formed { text-align: center; font-size: 9pt; vertical-align: middle; }
+  /* BR-016: повторная печать помечается водяным знаком (как на остальных формах) */
+  .watermark { position: fixed; inset: 0; display: flex; align-items: center;
+               justify-content: center; pointer-events: none; z-index: -1; }
+  .watermark span { transform: rotate(-35deg); font-size: 14pt;
+                    letter-spacing: 2px; text-transform: uppercase;
+                    color: rgba(100, 116, 139, 0.16); border: 2px solid rgba(100, 116, 139, 0.16);
+                    border-radius: 6px; padding: 2px 8px; white-space: nowrap; font-weight: bold; }
+"""
+
 _CSS = f"<style>{_PRINT_CSS}</style>"
+_LABEL_CSS_TAG = f"<style>{_LABEL_CSS}</style>"
 
 
-def _page(title: str, body: str, watermark: bool) -> str:
+def _page(title: str, body: str, watermark: bool, css: str = _CSS) -> str:
     """Каркас печатной страницы; при повторной печати — водяной знак (BR-016)."""
     mark = (
         f'<div class="watermark"><span>{escape(WATERMARK_TEXT)}</span></div>'
         if watermark
         else ""
     )
-    return f"<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'><title>{escape(title)}</title>{_CSS}</head><body>{mark}<div class='doc'>{body}</div></body></html>"
+    return f"<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'><title>{escape(title)}</title>{css}</head><body>{mark}<div class='doc'>{body}</div></body></html>"
 
 
 def render_label_html(
     *,
     container_barcode: str | None,
     direction: str | None,
-    kind: str,
     category: str | None,
-    content_kind: str | None,
     gross_weight_g: int,
     marks: list[str],
+    seal_number: str | None,
+    tara_number: str | None,
     reprint: bool,
 ) -> str:
-    """Ярлык ёмкости: направление, вес брутто, вид вложения, отметки, ШИ (BR-015).
+    """Ярлык ёмкости по официальному бланку 100×100 мм (BR-015, BR-026, спека documents).
 
-    ШИ в <title>: браузер предлагает его как имя файла при «Сохранить как PDF»
-    (issue #12 — печать с автоподстановкой имени файла).
+    Состав полей — бланк (`reference/Ярлык_бланк.png`): категория ёмкости,
+    отметка, «Куда», масса брутто «кг + г», пломба/тара (опционально — BR-015),
+    ШИ ёмкости, дата и место формирования. Вид вложения отдельным полем не
+    выводится: категория ёмкости определена по составу (BR-024) и выражает его.
     """
     marks_html = ", ".join(escape(m) for m in marks)
+    formed_at = time.strftime("%d.%m.%Yг. %H:%M:%S")
     body = f"""
-    <h1>{escape(LABEL_TITLE)}</h1>
-    <p class="subtitle">{escape(SYNTHETIC_NOTICE)}</p>
-    <div class="barcode">{escape(container_barcode or "—")}</div>
-    <table>
-      <tr><th>Направление</th><td>{escape(direction or DIRECTION_ABSENT)}</td></tr>
-      <tr><th>Вид вложения</th><td>{escape(content_kind or category or "—")}</td></tr>
-      <tr><th>Вид ёмкости</th><td>{escape(kind)}</td></tr>
-      <tr><th>Вес брутто, г</th><td>{gross_weight_g}</td></tr>
-      <tr><th>Отметки</th><td>{marks_html}</td></tr>
+    <table class="label-grid">
+      <tr>
+        <td class="cell-category">{escape((category or "—").upper())}</td>
+        <td>{marks_html}</td>
+      </tr>
+      <tr><td colspan="2"><span class="hint">Куда:</span><span class="value">{escape(direction or DIRECTION_ABSENT)}</span></td></tr>
+      <tr>
+        <td><span class="hint">Пломба №</span><span class="value">{escape(seal_number or "—")}</span></td>
+        <td><span class="hint">Тара №</span><span class="value">{escape(tara_number or "—")}</span></td>
+      </tr>
+      <tr><td colspan="2" class="cell-weight"><span class="hint">Масса (брутто)</span><span class="value">{format_label_weight_g(gross_weight_g)}</span></td></tr>
+      <tr>
+        <td class="cell-barcode">
+          <div class="barcode">{escape(container_barcode or "—")}</div>
+          <span class="hint">ёмкость № (ШИ ёмкости)</span>
+        </td>
+        <td class="cell-formed">
+          {escape(formed_at)}<br>{escape(FORMATION_PLACE)}
+          <span class="hint">дата и место формирования</span>
+          <span class="hint">{escape(SYNTHETIC_NOTICE)}</span>
+        </td>
+      </tr>
     </table>
 """
     title = f"{LABEL_TITLE} {container_barcode}" if container_barcode else LABEL_TITLE
-    return _page(title, body, watermark=reprint)
+    return _page(title, body, watermark=reprint, css=_LABEL_CSS_TAG)
 
 
 def render_f16_html(
@@ -130,38 +207,41 @@ def render_f16_html(
 
 def render_invoice_html(
     *,
-    container_rows: list[tuple[str, int]],
-    shipment_rows: list[tuple[str, int]],
+    columns: Sequence[InvoiceColumn],
     reprint: bool = False,
 ) -> str:
-    """Накладная ф.23а — только количества по видам ёмкостей и отправлений (BR-010).
+    """Накладная ф.23а по официальному макету (reference/Накладные.txt, поля 9–20).
 
-    Штриховые идентификаторы в накладную не включаются: водитель принимает
-    почту по счёту (BR-010).
+    Ровно 12 граф: 10 граф количеств по BR-022 + итоговые «Всего ёмкостей» и
+    «Всего РПО, пересылаемых открыто». Каждая графа — количество и вес (кг с
+    тремя знаками, нулевой — «пусто», BR-026). Штриховые идентификаторы и
+    перечень РПО в накладную не включаются: водитель принимает почту по счёту
+    (BR-010).
     """
     generated = time.strftime("%d.%m.%Y %H:%M")
-
-    def _rows(rows: list[tuple[str, int]]) -> str:
-        if not rows:
-            return "<tr><td colspan='2'>нет</td></tr>"
-        return "".join(f"<tr><td>{escape(kind)}</td><td>{qty}</td></tr>" for kind, qty in rows)
-
-    total_containers = sum(q for _, q in container_rows)
-    total_shipments = sum(q for _, q in shipment_rows)
-    # Дата в <title> — имя файла при «Сохранить как PDF» (issue #12)
+    *grid, total_containers, total_open = columns
+    header_cells = "".join(f"<th>{escape(c.title)}</th>" for c in grid)
+    count_cells = "".join(
+        f"<td>{c.count}</td>" for c in (*grid, total_containers, total_open)
+    )
+    weight_cells = "".join(
+        f"<td>{format_invoice_weight_g(c.weight_g)}</td>"
+        for c in (*grid, total_containers, total_open)
+    )
+    # Дата и место формирования в <title> — имя файла при «Сохранить как PDF» (issue #12)
     title = f"{INVOICE_TITLE} {time.strftime('%d.%m.%Y')}"
     body = f"""
     <h1>{escape(INVOICE_TITLE)}</h1>
-    <p class="subtitle">{escape(INVOICE_NO_DIRECTIONS_TITLE)} · сформирована {escape(generated)} · {escape(SYNTHETIC_NOTICE)}</p>
-    <table>
-      <tr><th>Ёмкости по видам</th><th>Количество</th></tr>
-      {_rows(container_rows)}
-      <tr><th><b>Всего ёмкостей</b></th><th>{total_containers}</th></tr>
-    </table>
-    <table>
-      <tr><th>Отправления по видам</th><th>Количество</th></tr>
-      {_rows(shipment_rows)}
-      <tr><th><b>Всего отправлений</b></th><th>{total_shipments}</th></tr>
+    <p class="subtitle">{escape(generated)} · {escape(FORMATION_PLACE)} · {escape(SYNTHETIC_NOTICE)}</p>
+    <table class="invoice-grid">
+      <tr>
+        <th colspan="{len(grid)}">Количество ёмкостей, всего (кг)</th>
+        <th rowspan="2">{escape(total_containers.title)}</th>
+        <th rowspan="2">{escape(total_open.title)}</th>
+      </tr>
+      <tr>{header_cells}</tr>
+      <tr>{count_cells}</tr>
+      <tr>{weight_cells}</tr>
     </table>
 """
     return _page(title, body, watermark=reprint)

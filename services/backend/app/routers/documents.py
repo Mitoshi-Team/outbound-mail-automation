@@ -4,7 +4,8 @@
 iframe и печатает средствами браузера (PDF). Первичная печать ярлыка — POST
 (фиксирует «ярлык напечатан»), повторная — GET того же шаблона с водяным
 знаком «копия · повторная печать» (BR-016, правка формулировки). Накладная
-ф.23а — только количества (BR-010).
+ф.23а — только количества (BR-010), графы по официальному макету (BR-022),
+вес — кг с тремя знаками (BR-026).
 
 Вес брутто ярлыка — общая масса ёмкости weight_g: тара + вложения (BR-015,
 масса тары вводится оператором в реквизитах ёмкости, change #10).
@@ -12,7 +13,8 @@ iframe и печатает средствами браузера (PDF). Перв
 Для группы РПО вместо ярлыка печатается накладная ф.16 (BR-004, SC-010).
 """
 
-from collections import Counter
+from collections import defaultdict
+from typing import NamedTuple, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -22,38 +24,137 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.marks import container_marks
 from app.models import Container, ContainerItem, Shipment
-from app.reference import RPO_GROUP_KIND
-from app.rendering import render_f16_html, render_invoice_html, render_label_html
+from app.reference import RPO_GROUP_KIND, canonical_category, is_ems_mail_kind
+from app.rendering import (
+    InvoiceColumn,
+    render_f16_html,
+    render_invoice_html,
+    render_label_html,
+)
 from app.schemas import DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
 
-# BR-010 (исключение): группа РПО в накладной учитывается как «открыто идущие РПО»
-INVOICE_KIND_TITLES = {"группа РПО": "открыто идущие РПО"}
-
 SHIPMENT_KIND_UNDEFINED = "вид не определён"
 
+# Графы количеств ф.23а в порядке официального макета (BR-022,
+# reference/Накладные.txt, поля 9–20)
+COLUMN_FIRST_CLASS = "С отпр. 1 кл."
+COLUMN_EMS = "EMS"
+COLUMN_GOVERNMENT = "Правительственные"
+COLUMN_INTERNATIONAL = "Международные"
+COLUMN_INSURED = "Страховые"
+COLUMN_ORDERED = "С заказной корр."
+COLUMN_SIMPLE = "С простой корр."
+COLUMN_STAMPED = "С печатью"
+COLUMN_EMPTY_TARE = "Порожняя тара"
+COLUMN_RPO_GROUP = "Группа РПО"
+TOTAL_CONTAINERS_TITLE = "Всего ёмкостей"
+TOTAL_OPEN_RPO_TITLE = "Всего РПО, пересылаемых открыто"
 
-def outgoing_invoice_counts(
-    container_kinds: list[str],
-    items: list[tuple[str, str | None]],
-) -> tuple[list[tuple[str, int]], list[tuple[str, int]]]:
-    """Количества ф.23а по видам ёмкостей и отправлений (BR-010) — чистая функция.
+INVOICE_GRID_TITLES = (
+    COLUMN_FIRST_CLASS,
+    COLUMN_EMS,
+    COLUMN_GOVERNMENT,
+    COLUMN_INTERNATIONAL,
+    COLUMN_INSURED,
+    COLUMN_ORDERED,
+    COLUMN_SIMPLE,
+    COLUMN_STAMPED,
+    COLUMN_EMPTY_TARE,
+    COLUMN_RPO_GROUP,
+)
 
-    ШИ отправлений в накладную не включаются (BR-010): водитель принимает по
-    счёту. Вложение без отправления в БД — строка «вид не определён», счёт
-    не теряется (RT-008). Группа РПО учитывается как «открыто идущие РПО»
-    (исключение BR-010). Строки отсортированы по убыванию количества.
+# Отметки, меняющие графу (BR-022); формулировки — как в app/marks.py (BR-009).
+# Правительственная/Международная в данных прототипа не встречаются (app/marks.py),
+# ветки остаются для полноты правила макета
+MARK_FIRST_CLASS = "1-й класс"
+MARK_GOVERNMENT = "Правительственная"
+MARK_INTERNATIONAL = "Международная"
+
+# Категории без подходящих отметок → графы по BR-022 (поля 11–16 макета):
+# сборные без отметок и ёмкости с ТМЦ → «Страховые», со счетами и ДМ → «С простой корр.»
+_CATEGORY_COLUMN: dict[str, str] = {
+    "страховая": COLUMN_INSURED,
+    "сборная": COLUMN_INSURED,
+    "с ТМЦ": COLUMN_INSURED,
+    "заказная": COLUMN_ORDERED,
+    "простая": COLUMN_SIMPLE,
+    "со счетами и ДМ": COLUMN_SIMPLE,
+    "с порожней тарой": COLUMN_EMPTY_TARE,
+    "с печатью": COLUMN_STAMPED,
+}
+
+
+class InvoiceContainerData(NamedTuple):
+    """Реквизиты ёмкости для распределения по графам ф.23а (BR-022)."""
+
+    container_kind: str
+    category: str | None
+    marks: Sequence[str]
+    weight_g: int
+    # Есть вложенные EMS — по фактическому составу, а не по (ручной) категории
+    # (RT-015): группа РПО с EMS уходит в «EMS» независимо от категории
+    has_ems: bool
+
+
+def _invoice_column_for(container: InvoiceContainerData) -> str:
+    """Графа одной ёмкости по BR-022 (правила заполнения полей 9–18 макета)."""
+    if container.container_kind == RPO_GROUP_KIND:
+        # Группа РПО с вложенными EMS → «EMS», остальные группы → «Гр. РПО»
+        return COLUMN_EMS if container.has_ems else COLUMN_RPO_GROUP
+    # EMS — вне зависимости от отметок и вида ёмкости (BR-022)
+    if container.has_ems or canonical_category(container.category) == "EMS":
+        return COLUMN_EMS
+    category = canonical_category(container.category)
+    # Отметки меняют графу только у сборных/простых/страховых (не групп РПО):
+    # правило полей 9–12 макета
+    if category in (None, "сборная", "простая", "страховая"):
+        if MARK_FIRST_CLASS in container.marks:
+            return COLUMN_FIRST_CLASS
+        if MARK_GOVERNMENT in container.marks:
+            return COLUMN_GOVERNMENT
+        if MARK_INTERNATIONAL in container.marks:
+            return COLUMN_INTERNATIONAL
+    # Категория не определена (пустая сформированная ёмкость) — макет графу не
+    # задаёт; консервативно «Страховые» (вопрос записан: llm-wiki/decisions.md)
+    return _CATEGORY_COLUMN.get(category or "", COLUMN_INSURED)
+
+
+def outgoing_invoice_columns(
+    containers: Sequence[InvoiceContainerData],
+    open_shipments: Sequence[tuple[str | None, int]],
+) -> list[InvoiceColumn]:
+    """Графы ф.23а по официальному макету (BR-022) — чистая функция.
+
+    open_shipments — (вид, вес в г) отправлений, открытых в составах групп РПО:
+    итоговая графа «Всего РПО, пересылаемых открыто» (поле 20 макета). Открыто
+    идущие EMS учитываются только здесь — в графу «EMS» не попадают (BR-022).
+    Черновики ёмкостей до этой функции не доходят: их исключает роутер (BR-029).
     """
-    container_rows = sorted(
-        ((INVOICE_KIND_TITLES.get(k, k), q) for k, q in Counter(container_kinds).items()),
-        key=lambda kv: (-kv[1], kv[0]),
-    )
-    shipment_counts: Counter[str] = Counter()
-    for _, kind in items:
-        shipment_counts[kind or SHIPMENT_KIND_UNDEFINED] += 1
-    shipment_rows = sorted(shipment_counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    return container_rows, shipment_rows
+    counts = {title: 0 for title in INVOICE_GRID_TITLES}
+    weights = {title: 0 for title in INVOICE_GRID_TITLES}
+    for container in containers:
+        column = _invoice_column_for(container)
+        counts[column] += 1
+        weights[column] += container.weight_g
+    grid = [
+        InvoiceColumn(title, counts[title], weights[title])
+        for title in INVOICE_GRID_TITLES
+    ]
+    return [
+        *grid,
+        InvoiceColumn(
+            TOTAL_CONTAINERS_TITLE,
+            len(containers),
+            sum(c.weight_g for c in containers),
+        ),
+        InvoiceColumn(
+            TOTAL_OPEN_RPO_TITLE,
+            len(open_shipments),
+            sum(w for _, w in open_shipments),
+        ),
+    ]
 
 
 async def _load_label_context(
@@ -127,11 +228,11 @@ async def print_label(
         render_label_html(
             container_barcode=container.barcode,
             direction=container.direction,
-            kind=container.container_kind,
             category=container.category,
-            content_kind=container.content_kind,
             gross_weight_g=container.weight_g,
             marks=container_marks(container.container_kind, shipment_kinds),
+            seal_number=container.seal_number,
+            tara_number=container.tara_number,
             reprint=False,
         )
     )
@@ -152,11 +253,11 @@ async def reprint_label(
         render_label_html(
             container_barcode=container.barcode,
             direction=container.direction,
-            kind=container.container_kind,
             category=container.category,
-            content_kind=container.content_kind,
             gross_weight_g=container.weight_g,
             marks=container_marks(container.container_kind, shipment_kinds),
+            seal_number=container.seal_number,
+            tara_number=container.tara_number,
             reprint=True,
         )
     )
@@ -272,8 +373,33 @@ async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTML
         )
         kind_by_barcode = {s.barcode: s.mail_kind for s in shipments}
 
-    container_rows, shipment_rows = outgoing_invoice_counts(
-        [c.container_kind for c in containers],
-        [(b, kind_by_barcode.get(b)) for b in barcodes],
-    )
-    return HTMLResponse(render_invoice_html(container_rows=container_rows, shipment_rows=shipment_rows))
+    items_by_container: dict[int, list[ContainerItem]] = defaultdict(list)
+    for item in items:
+        items_by_container[item.container_id].append(item)
+
+    invoice_containers: list[InvoiceContainerData] = []
+    open_shipments: list[tuple[str | None, int]] = []
+    for container in containers:
+        container_items = items_by_container.get(container.id, [])
+        kinds = [
+            kind_by_barcode.get(i.shipment_barcode, SHIPMENT_KIND_UNDEFINED)
+            for i in container_items
+        ]
+        invoice_containers.append(
+            InvoiceContainerData(
+                container_kind=container.container_kind,
+                category=container.category,
+                marks=container_marks(container.container_kind, kinds),
+                weight_g=container.weight_g,
+                has_ems=any(is_ems_mail_kind(kind) for kind in kinds),
+            )
+        )
+        if container.container_kind == RPO_GROUP_KIND:
+            # Открытые отправления — вложения групп РПО (графа 20 макета).
+            # Вес вложения — фактический брутто (BR-026: подавательский в модели нет)
+            open_shipments.extend(
+                (kind, item.weight_g) for item, kind in zip(container_items, kinds)
+            )
+
+    columns = outgoing_invoice_columns(invoice_containers, open_shipments)
+    return HTMLResponse(render_invoice_html(columns=columns))

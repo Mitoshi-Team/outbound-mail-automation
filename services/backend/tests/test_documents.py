@@ -12,8 +12,15 @@ from fastapi.testclient import TestClient
 
 from app.marks import container_marks
 from app.models import Shipment
-from app.rendering import WATERMARK_TEXT
-from app.routers.documents import outgoing_invoice_counts
+from app.rendering import (
+    WATERMARK_TEXT,
+    format_invoice_weight_g,
+    format_label_weight_g,
+)
+from app.routers.documents import (
+    InvoiceContainerData,
+    outgoing_invoice_columns,
+)
 
 
 WATERMARK_DIV = re.compile(r'<div class="watermark">.*?</div>', re.DOTALL)
@@ -93,9 +100,11 @@ def test_create_container_generates_barcode_and_direction(client: TestClient) ->
 
 
 def test_label_contains_all_required_fields(client: TestClient, session_factory) -> None:
-    """Scenario: Первичная печать ярлыка + «Отметки по составу» (BR-009, BR-015).
+    """Scenario: Первичная печать ярлыка + «Состав ярлыка по официальному бланку» (BR-009, BR-026).
 
-    Ярлык содержит: направление, вес брутто, вид вложения, отметки, ШИ ёмкости.
+    Ярлык содержит поля бланка (`reference/Ярлык_бланк.png`): категория,
+    отметка, «Куда», масса брутто «кг + г», пломба/тара, ШИ, дата и место
+    формирования.
     """
     seed_shipments(
         session_factory,
@@ -113,13 +122,25 @@ def test_label_contains_all_required_fields(client: TestClient, session_factory)
     assert container_barcode in html  # ШИ ёмкости
     # Имя файла при «Сохранить как PDF» предлагается из <title> (issue #12)
     assert f"<title>Ярлык ёмкости {container_barcode}</title>" in html
+    assert "Куда:" in html
     assert "Москва 101000" in html  # направление
-    assert "7000" in html  # вес брутто (тара + вложения)
-    assert "С рег. отправлениями" in html  # вид вложения — реквизит ёмкости (BR-015)
+    assert "7 кг 000 г" in html  # масса брутто «кг + г» (BR-026, образец «4 кг 032 г»)
+    assert "СТРАХОВАЯ" in html  # категория ёмкости (BR-024: письмо 1 класса → страховая)
     assert "1-й класс" in html  # отметка по составу (BR-009)
+    assert "Пломба №" in html  # опциональные поля бланка (BR-015)
+    assert "Тара №" in html
+    assert "дата и место формирования" in html
     assert "Данные вымышленные" in html  # BR-014: пометка сохраняется и при записи экрана
     assert "демо" not in html.casefold()
     assert WATERMARK_TEXT not in html  # первичная печать — без водяного знака
+
+
+def test_label_weight_in_kg_plus_grams_format() -> None:
+    """BR-026: масса брутто ярлыка в формате «кг + г», граммы добиваются до 3 цифр."""
+    assert format_label_weight_g(4_032) == "4 кг 032 г"
+    assert format_label_weight_g(7_000) == "7 кг 000 г"
+    assert format_label_weight_g(0) == "0 кг 000 г"
+    assert format_label_weight_g(14_005) == "14 кг 005 г"
 
 
 def test_label_marks_in_reference_order() -> None:
@@ -148,7 +169,7 @@ def test_label_of_empty_container_with_zero_weight(client: TestClient) -> None:
     container_id = create_container(client, direction="Казань 420000")
 
     html = client.post(f"/api/documents/containers/{container_id}/label").text
-    assert "<td>0</td>" in html  # вес брутто пустой ёмкости
+    assert "0 кг 000 г" in html  # вес брутто пустой ёмкости — формат «кг + г»
     assert "Без отметки" in html
     assert "Казань 420000" in html
 
@@ -196,8 +217,12 @@ def test_print_missing_container_returns_404(client: TestClient) -> None:
     assert client.get("/api/documents/containers/999999/label").status_code == 404
 
 
-def test_invoice_shows_only_quantities(client: TestClient, session_factory) -> None:
-    """DoD: ф.23а показывает только количества, а не перечень РПО (BR-010)."""
+def test_invoice_shows_official_columns(client: TestClient, session_factory) -> None:
+    """DoD: ф.23а — официальные графы макета, без перечня РПО и ШИ (BR-010, BR-022).
+
+    Три ёмкости с заказным составом → графа «С заказной корр.»; вес графы —
+    в кг с тремя знаками (BR-026); пустая графа открытых РПО → «пусто».
+    """
     seed_shipments(
         session_factory,
         {
@@ -231,11 +256,26 @@ def test_invoice_shows_only_quantities(client: TestClient, session_factory) -> N
     # Титул — как в руководстве СИП, без посторонних кодов форм (замечание ревью PR #15)
     assert "Накладная ф.23а" in html
     assert "0-3а-п" not in html
-    # Количества по видам ёмкостей и отправлений
-    assert "<td>ящик</td><td>2</td>" in html
-    assert "<td>мешок</td><td>1</td>" in html
-    assert "<td>Письмо</td><td>3</td>" in html
-    assert "<td>Посылка</td><td>1</td>" in html
+    # Официальные графы макета в порядке полей 9–20 (BR-022)
+    for column in (
+        "С отпр. 1 кл.",
+        "EMS",
+        "Правительственные",
+        "Международные",
+        "Страховые",
+        "С заказной корр.",
+        "С простой корр.",
+        "С печатью",
+        "Порожняя тара",
+        "Группа РПО",
+        "Всего ёмкостей",
+        "Всего РПО, пересылаемых открыто",
+    ):
+        assert column in html
+    # Заказной состав трёх ёмкостей → «С заказной корр.», суммарный вес 4 кг (BR-026)
+    assert "<td>3</td>" in html
+    assert "4.000" in html
+    assert ">пусто<" in html  # нулевой вес выводится «пусто» (BR-026)
     # Без перечня РПО: ни ШИ отправлений, ни ШИ ёмкостей в накладной нет (BR-010)
     for absent in (
         FIRST_BARCODE,
@@ -247,22 +287,116 @@ def test_invoice_shows_only_quantities(client: TestClient, session_factory) -> N
         assert absent not in html
 
 
-def test_invoice_counts_edge_cases() -> None:
-    """Граничные случаи (RT-008) чистой функции количеств: пустая почта, вид не определён, группа РПО."""
-    # Пустая исходящая почта — нулевые количества, без ошибок
-    assert outgoing_invoice_counts([], []) == ([], [])
-    # Группа РПО учитывается как «открыто идущие РПО» (исключение BR-010)
-    container_rows, shipment_rows = outgoing_invoice_counts(
-        ["группа РПО", "группа РПО", "ящик"],
-        [("IN261116000001", "Письмо"), ("IN261116000002", None)],
+def test_invoice_rpo_group_with_ems_goes_to_ems_column(
+    client: TestClient, session_factory
+) -> None:
+    """Scenario: Распределение ёмкостей по графам — группа РПО с EMS → «EMS» (BR-022, RT-012).
+
+    Регрессия на главный критерий приёмки: группа РПО с вложенными EMS
+    учитывается в графе «EMS», а НЕ в «Гр. РПО»; открыто идущие EMS — только
+    в «Всего РПО, пересылаемых открыто». В прототипе группа РПО собирает
+    негабарит (BR-004), поэтому EMS-отправление синтетически негабаритное.
+    """
+
+    async def _seed() -> None:
+        async with session_factory() as session:
+            session.add(
+                Shipment(
+                    barcode=FIRST_BARCODE,
+                    mail_kind="Отправление EMS",
+                    category="Заказное",
+                    weight_g=501_000,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(_seed())
+    group = client.post("/api/containers/rpo-group")
+    assert group.status_code == 200, group.text
+    added = client.post(
+        f"/api/containers/{group.json()['id']}/items",
+        json={"shipment_barcode": FIRST_BARCODE, "weight_g": 501_000},
     )
-    assert container_rows == [("открыто идущие РПО", 2), ("ящик", 1)]
-    # Вложение без отправления в БД — счёт не теряется, вид помечен
-    assert shipment_rows == [("Письмо", 1), ("вид не определён", 1)]
+    assert added.status_code == 200, added.text
+
+    html = client.get("/api/documents/outgoing-invoice").text
+
+    # Вес 501.000 кг ровно трижды: графа «EMS», «Всего ёмкостей»,
+    # «Всего РПО, пересылаемых открыто» — ни одна лишняя графа его не получила
+    assert html.count("501.000") == 3, html
+    assert "Группа РПО" in html  # графа есть, но вес/количество в ней нулевые
+    assert ">пусто<" in html  # нулевые веса граф — «пусто» (BR-026)
+    assert FIRST_BARCODE not in html  # только количества (BR-010)
+
+
+def test_invoice_columns_distribution() -> None:
+    """BR-022: распределение ёмкостей по графам (чистая функция, RT-008).
+
+    Сценарий спеки «Распределение ёмкостей по графам» + все ветки правил
+    полей 9–18 официального макета.
+    """
+    columns = {
+        c.title: c
+        for c in outgoing_invoice_columns(
+            [
+                InvoiceContainerData("группа РПО", None, ["Без отметки"], 500, True),
+                InvoiceContainerData("группа РПО", None, ["Без отметки"], 700, False),
+                InvoiceContainerData("ящик", "EMS", [], 1_000, True),
+                InvoiceContainerData("мешок", "сборная", ["Без отметки"], 2_000, False),
+                InvoiceContainerData("паллета", "сборная", ["1-й класс"], 3_000, False),
+                InvoiceContainerData("ящик", "сборная", ["Правительственная"], 4_000, False),
+                InvoiceContainerData("коробка", "сборная", ["Международная"], 5_000, False),
+                InvoiceContainerData("контейнер", "с ТМЦ", [], 6_000, False),
+                InvoiceContainerData("мешок", "заказная", ["Без отметки"], 7_000, False),
+                InvoiceContainerData("коробка", "простая", ["Без отметки"], 8_000, False),
+                InvoiceContainerData("мешок", "со счетами и ДМ", [], 9_000, False),
+                InvoiceContainerData("паллета", "с порожней тарой", [], 10_000, False),
+                InvoiceContainerData("газетная пачка", "с печатью", [], 11_000, False),
+                InvoiceContainerData("коробка", "страховая", ["Без отметки"], 12_000, False),
+                InvoiceContainerData("ящик", None, ["Без отметки"], 13_000, False),
+            ],
+            [("Отправление EMS", 500), ("Письмо", 700), ("Письмо", 0)],
+        )
+    }
+
+    assert columns["EMS"].count == 2  # группа РПО с EMS + ёмкость категории EMS
+    assert columns["EMS"].weight_g == 1_500
+    assert columns["Группа РПО"].count == 1  # группа без EMS
+    assert columns["С отпр. 1 кл."].count == 1  # сборная с отметкой «1-й класс»
+    assert columns["Правительственные"].count == 1
+    assert columns["Международные"].count == 1
+    # Сборная без отметок + ТМЦ + страховая + категория не определена
+    assert columns["Страховые"].count == 4
+    assert columns["С заказной корр."].count == 1
+    assert columns["С простой корр."].count == 2  # простая + со счетами и ДМ
+    assert columns["Порожняя тара"].count == 1
+    assert columns["С печатью"].count == 1
+    # Итоговые графы — по всем ёмкостям и открытым отправлениям (в т.ч. EMS открыто)
+    assert columns["Всего ёмкостей"].count == 15
+    assert columns["Всего ёмкостей"].weight_g == 92_200
+    assert columns["Всего РПО, пересылаемых открыто"].count == 3
+    assert columns["Всего РПО, пересылаемых открыто"].weight_g == 1_200
+
+
+def test_invoice_columns_empty_outgoing() -> None:
+    """Граничный случай (RT-008): пустая исходящая почта — нулевые графы без ошибок."""
+    columns = outgoing_invoice_columns([], [])
+    assert [c.count for c in columns] == [0] * 12
+    assert [c.weight_g for c in columns] == [0] * 12
+
+
+def test_invoice_weight_format_is_kg_with_three_decimals() -> None:
+    """BR-026: вес в ф.23а — кг с тремя знаками; нулевой выводится «пусто»."""
+    assert format_invoice_weight_g(4_000) == "4.000"
+    assert format_invoice_weight_g(200) == "0.200"
+    assert format_invoice_weight_g(0) == "пусто"
+    assert format_invoice_weight_g(500_001) == "500.001"
 
 
 def test_invoice_of_empty_outgoing_renders_zero_totals(client: TestClient) -> None:
     """Граничный случай (RT-008): нет ёмкостей — накладная формируется с нулями."""
     html = client.get("/api/documents/outgoing-invoice").text
-    assert "нет" in html
-    assert "<th>0</th>" in html
+    assert "Накладная ф.23а" in html
+    assert "Всего ёмкостей" in html
+    assert ">0</td>" in html  # количества граф — нули
+    assert ">пусто<" in html  # веса граф — «пусто» (BR-026)
