@@ -10,6 +10,25 @@ export type PrintResult = { ok: true; html: string } | { ok: false; error: strin
 
 type RawResponse = { data?: unknown; error?: unknown };
 
+/** Минимальное раскодирование сущностей в тексте <title> (escape бэкенда). */
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+/**
+ * Титул печатной формы из HTML бэкенда (<title>…</title>) — база предлагаемого
+ * имени файла при «Сохранить как PDF» (issue #12, #21). Нет титула — пустая строка.
+ */
+export function documentTitleFromHtml(html: string): string {
+  const match = /<title>([\s\S]*?)<\/title>/i.exec(html);
+  return match ? decodeHtmlEntities(match[1].trim()) : "";
+}
+
 /**
  * Нормализует ответ API к PrintResult: HTML-документ или причина ошибки.
  * Сетевые сбои тоже перехватываются — печать деградирует в предупреждение

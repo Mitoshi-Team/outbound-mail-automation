@@ -81,9 +81,9 @@ _PRINT_CSS = """
 
 # Официальный бланк ярлыка (reference/Ярлык_бланк.png): таблица 100×100 мм —
 # категория | отметка, «Куда», Пломба № | Тара №, масса брутто, ШИ + дата и
-# место формирования. @page задаёт размер листа при печати в PDF (BR-011)
+# место формирования. @page без полей: лист = сам ярлык 100×100 мм (BR-011)
 _LABEL_CSS = """
-  @page { size: 100mm 100mm; margin: 5mm; }
+  @page { size: 100mm 100mm; margin: 0; }
   body { font-family: Arial, sans-serif; color: #000; margin: 0; }
   @media screen { body { padding: 16px; box-sizing: border-box; } }
   .label-grid { width: 100mm; height: 100mm; table-layout: fixed;
@@ -95,8 +95,11 @@ _LABEL_CSS = """
   .label-grid .cell-category { font-size: 12pt; font-weight: bold; letter-spacing: 1px; }
   .label-grid .cell-weight { font-size: 11pt; }
   .label-grid .cell-barcode { vertical-align: bottom; }
-  .label-grid .barcode { font-family: "Courier New", monospace; font-size: 13pt;
-                         letter-spacing: 1.5px; text-align: center; font-weight: bold;
+  /* ШИ — 16 цифр: моноширинный 10pt с интервалом 1px гарантированно входит в
+     левую (55%) ячейку нижней строки и на экране, и в печать (issue #21:
+     13pt/1.5px вылезали за границу ячейки) */
+  .label-grid .barcode { font-family: "Courier New", monospace; font-size: 10pt;
+                         letter-spacing: 1px; text-align: center; font-weight: bold;
                          border-top: 2px solid #000; border-bottom: 2px solid #000;
                          padding: 2mm 0; margin-bottom: 1mm; }
   .label-grid .cell-formed { text-align: center; font-size: 9pt; vertical-align: middle; }
@@ -145,6 +148,7 @@ def render_label_html(
     formed_at = time.strftime("%d.%m.%Yг. %H:%M:%S")
     body = f"""
     <table class="label-grid">
+      <colgroup><col style="width: 55%"><col style="width: 45%"></colgroup>
       <tr>
         <td class="cell-category">{escape((category or "—").upper())}</td>
         <td>{marks_html}</td>
