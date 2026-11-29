@@ -11,7 +11,12 @@ vi.mock("../shared/api/client", () => ({
 }));
 
 import type { Container } from "../shared/types";
-import { ContainerDetailsModal, incompleteRequisitesMessage } from "./ContainerDetailsModal";
+import {
+  ContainerDetailsModal,
+  clearItemsWarning,
+  clearItemsWarningText,
+  incompleteRequisitesMessage,
+} from "./ContainerDetailsModal";
 import { missingRequisites } from "./requisites";
 
 // Сценарии спеки openspec/specs/containers: «Сохранение реквизитов»,
@@ -126,5 +131,80 @@ describe("ContainerDetailsModal — форма реквизитов (change #10)
     expect(html).toContain("disabled");
     // Полем с предупреждением о недостающих реквизитах закрытая ёмкость не тревожится
     expect(html).not.toContain("Закрытие заблокировано");
+  });
+});
+
+// Issue #23: смена параметров непустой ёмкости — предупреждение об очистке
+// вложений (руководство СИП 3.1.2; спека-дельта 23-container-param-change).
+describe("clearItemsWarning — смена параметров непустой ёмкости (issue #23)", () => {
+  const withItems = containerFixture({
+    id: 7,
+    items: [
+      { barcode: "IN261116000001", weight_g: 4_000 },
+      { barcode: "IN261116000002", weight_g: 2_000 },
+    ],
+    weight_g: 6_500,
+  });
+
+  it("смена вида вложения — предупреждение с количеством и весом вложений", () => {
+    const warning = clearItemsWarning(withItems, {
+      contentKind: "С ТМЦ",
+      kind: "ящик",
+      taraModel: "П-II-01",
+    });
+
+    expect(warning).toEqual({ itemsCount: 2, itemsWeightG: 6_000, newLimitG: 10_000 });
+    const text = clearItemsWarningText(warning!);
+    expect(text).toContain("2 шт.");
+    expect(text).toContain("6000 г");
+    expect(text).toContain("ярлык потребует повторной печати");
+  });
+
+  it("смена модели тары — тоже требует очистки", () => {
+    const warning = clearItemsWarning(withItems, {
+      contentKind: "С рег. отправлениями",
+      kind: "ящик",
+      taraModel: "П-II-02",
+    });
+
+    expect(warning?.itemsCount).toBe(2);
+  });
+
+  it("без смены параметров — предупреждения нет (масса тары, пломба)", () => {
+    expect(
+      clearItemsWarning(withItems, {
+        contentKind: "С рег. отправлениями",
+        kind: "ящик",
+        taraModel: "П-II-01",
+      }),
+    ).toBeNull();
+  });
+
+  it("пустая ёмкость — чистить нечего, подтверждение не требуется", () => {
+    expect(
+      clearItemsWarning(containerFixture({ id: 8 }), {
+        contentKind: "С ТМЦ",
+        kind: "мешок",
+        taraModel: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("новый лимит меньше веса вложений — отдельная строка (RS-015)", () => {
+    const heavy = containerFixture({
+      id: 9,
+      items: [{ barcode: "IN261116000003", weight_g: 12_000 }],
+      weight_g: 12_500,
+    });
+    const warning = clearItemsWarning(heavy, {
+      contentKind: "С рег. отправлениями",
+      kind: "мешок",
+      taraModel: "П-II-01",
+    });
+
+    expect(warning?.newLimitG).toBe(10_000);
+    expect(clearItemsWarningText(warning!)).toContain(
+      "Новый лимит массы (10000 г) меньше текущего веса вложений (12000 г)",
+    );
   });
 });

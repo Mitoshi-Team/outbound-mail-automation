@@ -374,6 +374,11 @@ export interface components {
             seal_number?: string | null;
             /** Tara Weight G */
             tara_weight_g?: number | null;
+            /**
+             * Confirm Clear Items
+             * @default false
+             */
+            confirm_clear_items: boolean;
         };
         /** ContainerIn */
         ContainerIn: {

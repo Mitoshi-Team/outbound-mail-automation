@@ -29,7 +29,7 @@ export function DispatchFields({ value, onChange, readOnly, lockCriteria = false
     Promise.all([api.GET("/api/dispatch-plan/indices"), api.GET("/api/dispatch-plan")])
       .then(([addresses, plan]) => {
         if (!active) return;
-        if (!addresses.data || !plan.data) throw new Error(t("dispatch.error"));
+        if (!Array.isArray(addresses.data) || !Array.isArray(plan.data)) throw new Error(t("dispatch.error"));
         setIndices(addresses.data);
         setMethods([...new Set(plan.data.map(row => row.method))]);
       }).catch(() => { if (active) setCatalogError(true); });
@@ -43,7 +43,7 @@ export function DispatchFields({ value, onChange, readOnly, lockCriteria = false
       api.GET("/api/dispatch-plan", { params: { query: { index, method } } })
         .then(result => {
           if (!active) return;
-          if (!result.data) throw new Error(t("dispatch.error"));
+          if (!Array.isArray(result.data)) throw new Error(t("dispatch.error"));
           setOptions([...new Set(result.data.map(row => row.direction))]);
         }).catch(() => { if (active) setLookupError(true); });
     }

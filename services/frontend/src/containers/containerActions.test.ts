@@ -129,7 +129,20 @@ describe("saveContainerDetails — реквизиты ёмкости (change #10
     expect(failure).toBeNull();
     expect(putMock).toHaveBeenCalledWith("/api/containers/{container_id}/details", {
       params: { path: { container_id: 3 } },
-      body: { ...details, tara_weight_g: 500 },
+      body: { ...details, tara_weight_g: 500, confirm_clear_items: false },
+    });
+  });
+
+  it("подтверждение очистки вложений уходит в PUT (issue #23)", async () => {
+    await saveContainerDetails(3, {
+      ...details,
+      tara_weight_raw: "500",
+      confirm_clear_items: true,
+    });
+
+    expect(putMock).toHaveBeenCalledWith("/api/containers/{container_id}/details", {
+      params: { path: { container_id: 3 } },
+      body: { ...details, tara_weight_g: 500, confirm_clear_items: true },
     });
   });
 
@@ -189,7 +202,10 @@ describe("sendToRpoGroup — негабарит в виртуальную гру
     expect(useAppStore.getState().containerWarning).toBeNull();
 
     const posts = postMock.mock.calls as unknown as [string, unknown][];
-    expect(posts[0]).toEqual(["/api/containers/rpo-group", { body: rpoRoute }]);
+    expect(posts[0]).toEqual([
+      "/api/containers/rpo-group",
+      { body: { ...rpoRoute, confirm_clear_items: false } },
+    ]);
     expect(posts[1][0]).toBe("/api/containers/{container_id}/items");
   });
 
