@@ -39,6 +39,8 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     # Реквизиты ёмкости change #10 (спека containers, «Реквизиты ёмкости»)
     ("containers", "content_kind", "VARCHAR(50)"),
     ("containers", "tara_weight_g", "BIGINT NOT NULL DEFAULT 0"),
+    # Дата формирования ярлыка (ревью PR #29, P2): фиксируется первой печатью
+    ("containers", "label_formed_at", "TIMESTAMP"),
 ]
 
 
@@ -95,6 +97,18 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
                     text("UPDATE containers SET barcode = :bc WHERE id = :id"),
                     {"bc": generate_container_barcode(container_id), "id": container_id},
                 )
+
+            # RS-013: колонка дат формирования ярлыка без бэкфилла оставляла бы
+            # уже напечатанные ёмкости с NULL — их повторная печать показала бы
+            # не дату формирования, а момент перепечатки (ревью PR #29, P2).
+            # Точное время формирования неизвестно — консервативная оценка
+            # «момент миграции»; идемпотентно (WHERE label_formed_at IS NULL).
+            await conn.execute(
+                text(
+                    "UPDATE containers SET label_formed_at = CURRENT_TIMESTAMP "
+                    "WHERE label_formed_at IS NULL AND label_printed"
+                )
+            )
 
             # BR-024: пустая регистрируемая ёмкость хранит category=NULL.
             # create_all не снимает NOT NULL в уже существующих таблицах.

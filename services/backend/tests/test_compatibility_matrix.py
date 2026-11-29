@@ -566,11 +566,13 @@ def test_invoice_excludes_reopened_draft_and_keeps_open_rpo_group(
 
     assert response.status_code == 200, response.text
     html = response.text
-    assert "<td>паллета</td>" not in html
-    assert "<td>открыто идущие РПО</td><td>1</td>" in html
-    assert "<td>Письмо</td><td>1</td>" in html
-    assert "<b>Всего ёмкостей</b></th><th>1</th>" in html
-    assert "<b>Всего отправлений</b></th><th>1</th>" in html
+    assert "паллета" not in html
+    # Открытая группа РПО (без EMS) → графа «Группа РПО», вес 500.001 кг в ней,
+    # в «Всего ёмкостей» и «Всего РПО, пересылаемых открыто» — ровно 3 вхождения (BR-022)
+    assert "Группа РПО" in html
+    assert "Всего РПО, пересылаемых открыто" in html
+    assert html.count("500.001") == 3
+    assert ">пусто<" in html  # пустые графы — вес «пусто» (BR-026)
 
 
 def test_unknown_shipment_cannot_be_attached(client: TestClient) -> None:

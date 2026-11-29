@@ -33,3 +33,20 @@ npm run build
 
 PASS Edge + PostgreSQL: scan, select route, attach once despite list HTTP 503, reload, close, f.16, trip consignee in f.23a
 PASS Edge + PostgreSQL: unmatched index, blocked close, selection by index and air, persisted direction in label, trip consignee in invoice
+
+Финальная проверка после вливания dev (#29), 29.11.2026
+PostgreSQL 17.12 (временный Docker-контейнер), Python 3.13 через nix-shell
+
+python -m pytest -q
+134 passed, 5 deselected
+
+python -m pytest -vv --no-header --disable-warnings -m integration
+5 passed, 134 deselected
+
+npm test
+Test Files  15 passed (15)
+Tests       135 passed (135)
+
+npm run build
+77 modules transformed
+production-сборка прошла

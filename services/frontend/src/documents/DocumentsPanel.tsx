@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { loadContainers } from "../containers/containerActions";
 import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
@@ -7,15 +7,17 @@ import type { Container } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
 import { Button, Modal, StatusChip, WarningBanner } from "../ui";
 import {
+  documentTitleFromHtml,
   loadOutgoingInvoice,
   printContainerLabel,
   printF16,
   reprintContainerLabel,
   reprintF16,
 } from "./documentActions";
+import { applyPageTitle } from "./pageTitle";
 import "./documents.css";
 
-type Preview = { title: string; html: string };
+type Preview = { title: string; html: string; docTitle: string };
 
 /** Цель печати: что повторять при сбое (SC-008 — документ не теряется). */
 export type PrintTarget =
@@ -55,6 +57,14 @@ export function DocumentsView({
   onClosePreview,
 }: DocumentsViewProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+
+  // Имя файла при «Сохранить как PDF» (issue #21): браузер берёт его из титула
+  // страницы, а не iframe — пока превью открыто, титул вкладки = титул формы
+  // (ШИ/дата из <title> HTML бэкенда), при закрытии — восстановление
+  useEffect(() => {
+    if (!preview?.docTitle) return undefined;
+    return applyPageTitle(document, preview.docTitle);
+  }, [preview]);
 
   const printPreview = () => {
     // PDF-превью (BR-011): печать iframe средствами браузера («Сохранить как PDF»)
@@ -135,7 +145,7 @@ export function DocumentsView({
 
       <Modal
         open={preview !== null}
-        title={preview?.title ?? ""}
+        title={preview?.docTitle || preview?.title || ""}
         onClose={onClosePreview}
       >
         <div className="ui-doc-preview">
@@ -180,7 +190,11 @@ export function DocumentsPanel() {
       : await printContainerLabel(containerId);
     if (result.ok) {
       setPrintError(null);
-      setPreview({ title: t("documents.labelPreviewTitle"), html: result.html });
+      setPreview({
+        title: t("documents.labelPreviewTitle"),
+        html: result.html,
+        docTitle: documentTitleFromHtml(result.html),
+      });
       if (!reprint) {
         // Флаг «ярлык напечатан» — в контейнерах: кнопка сменится на «Повторная печать».
         // loadContainers — действие-синхронизатор store ёмкостей (контракт через store)
@@ -195,7 +209,11 @@ export function DocumentsPanel() {
     const result = reprint ? await reprintF16(containerId) : await printF16(containerId);
     if (result.ok) {
       setPrintError(null);
-      setPreview({ title: t("documents.f16PreviewTitle"), html: result.html });
+      setPreview({
+        title: t("documents.f16PreviewTitle"),
+        html: result.html,
+        docTitle: documentTitleFromHtml(result.html),
+      });
       return;
     }
     setPrintError({ message: result.error, target: { kind: "f16", containerId, reprint } });
@@ -205,7 +223,11 @@ export function DocumentsPanel() {
     const result = await loadOutgoingInvoice();
     if (result.ok) {
       setPrintError(null);
-      setPreview({ title: t("documents.invoicePreviewTitle"), html: result.html });
+      setPreview({
+        title: t("documents.invoicePreviewTitle"),
+        html: result.html,
+        docTitle: documentTitleFromHtml(result.html),
+      });
       return;
     }
     setPrintError({ message: result.error, target: { kind: "invoice" } });

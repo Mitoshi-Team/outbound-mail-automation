@@ -14,12 +14,14 @@ import { api } from "../shared/api/client";
 import type { Container } from "../shared/types";
 import { DocumentsView } from "./DocumentsPanel";
 import {
+  documentTitleFromHtml,
   loadOutgoingInvoice,
   printContainerLabel,
   printF16,
   reprintContainerLabel,
   reprintF16,
 } from "./documentActions";
+import { applyPageTitle } from "./pageTitle";
 
 const getMock = vi.mocked(api.GET);
 const postMock = vi.mocked(api.POST);
@@ -160,6 +162,28 @@ describe("Ф.16 на группу РПО (спека containers, BR-004, SC-010)
     postMock.mockResolvedValueOnce({ data: undefined, error: { detail: "нет вложений" } } as never);
     const failed = await printF16(9);
     expect(failed).toEqual({ ok: false, error: "нет вложений" });
+  });
+});
+
+describe("Имя файла «Сохранить как PDF» (issue #21: предлагается сразу, без ручного ввода)", () => {
+  it("титул печатной формы извлекается из HTML бэкенда (<title>)", () => {
+    expect(documentTitleFromHtml("<html><head><title>Ярлык ёмкости 8200000000000006</title></head></html>"))
+      .toBe("Ярлык ёмкости 8200000000000006");
+    expect(documentTitleFromHtml("<title>Накладная ф.23а 29.11.2026</title><body/>"))
+      .toBe("Накладная ф.23а 29.11.2026");
+    expect(documentTitleFromHtml("<title>Накладная &amp; ведомость</title>"))
+      .toBe("Накладная & ведомость");
+    expect(documentTitleFromHtml("<html><body>без титула</body></html>")).toBe("");
+  });
+
+  it("пока превью открыто, титул страницы = титул формы; при закрытии — восстановлен", () => {
+    const doc = { title: "Документы и вывоз" };
+
+    const restore = applyPageTitle(doc, "Ярлык ёмкости 8200000000000006");
+    expect(doc.title).toBe("Ярлык ёмкости 8200000000000006");
+
+    restore();
+    expect(doc.title).toBe("Документы и вывоз");
   });
 });
 

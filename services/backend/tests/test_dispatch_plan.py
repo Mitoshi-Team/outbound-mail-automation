@@ -44,7 +44,7 @@ def test_no_manual_direction_and_printed_forms(client):
     assert "В адрес</strong> 108970 Демонстрационный сортировочный центр" in invoice
     assert route["direction"] not in invoice
     assert other_route["direction"] not in invoice
-    assert "Всего ёмкостей</b></th><th>2" in invoice
+    assert '<td data-col="Всего ёмкостей">2</td>' in invoice
 
 @pytest.mark.parametrize("index", ["10100", "1010000", "abcdef", "١٠١٠٠٠"])
 def test_invalid_index_rejected_before_lookup(client, index):
@@ -121,15 +121,15 @@ def test_changing_direction_invalidates_label_and_invoice_entry(client):
     invoice = "/api/documents/outgoing-invoice"
     assert route["direction"] in client.post(label).text
     assert client.put(path + "/details", json=route).json()["label_printed"] is True
-    assert "Всего ёмкостей</b></th><th>1" in client.get(invoice).text
+    assert '<td data-col="Всего ёмкостей">1</td>' in client.get(invoice).text
 
     new_direction = "Подольск 140960"
     updated = client.put(path + "/details", json=route | {"direction": new_direction})
     assert updated.status_code == 200
     assert updated.json()["label_printed"] is False
-    assert "Всего ёмкостей</b></th><th>0" in client.get(invoice).text
+    assert '<td data-col="Всего ёмкостей">0</td>' in client.get(invoice).text
     assert new_direction in client.post(label).text
-    assert "Всего ёмкостей</b></th><th>1" in client.get(invoice).text
+    assert '<td data-col="Всего ёмкостей">1</td>' in client.get(invoice).text
 
 
 def test_rpo_groups_share_only_matching_direction(client, session_factory):
