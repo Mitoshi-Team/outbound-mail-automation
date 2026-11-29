@@ -19,7 +19,7 @@ from typing import NamedTuple, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
@@ -222,11 +222,22 @@ async def print_label(
             detail="Группа РПО не закрывается ярлыком — печатается накладная ф.16 (BR-004)",
         )
     container.label_printed = True
-    # Дата формирования фиксируется ПЕРВОЙ печатью и не меняется при перепечатке
-    # (ревью PR #29, P2); RS-012: повторный POST не создаёт второго эффекта —
-    # флаг ставится повторно, состав ярлыка всегда пересчитывается из состояния
-    if container.label_formed_at is None:
-        container.label_formed_at = datetime.now()
+    # Дата формирования фиксируется ПЕРВОЙ печатью (ревью PR #29, P2) — атомарно:
+    # два параллельных POST успевают прочитать label_formed_at = NULL до COMMIT,
+    # поэтому setattr перетирал дату вторым значением. Один UPDATE ... COALESCE
+    # ... RETURNING решает гонку на уровне СУБД: второй запрос ждёт блокировку
+    # строки и получает уже зафиксированное значение первого (RS-012).
+    formed_at = (
+        await session.execute(
+            text(
+                "UPDATE containers SET label_formed_at = COALESCE(label_formed_at, :now) "
+                "WHERE id = :id RETURNING label_formed_at"
+            ),
+            {"now": datetime.now(), "id": container_id},
+        )
+    ).scalar_one()
+    if isinstance(formed_at, str):  # SQLite (unit-набор, RT-009) возвращает строку
+        formed_at = datetime.fromisoformat(formed_at)
     await session.commit()
     return HTMLResponse(
         render_label_html(
@@ -237,7 +248,20 @@ async def print_label(
             marks=container_marks(container.container_kind, shipment_kinds),
             seal_number=container.seal_number,
             tara_number=container.tara_number,
-            formed_at=container.label_formed_at,
+            formed_at=formed_at,
+            reprint=False,
+        )
+    )
+    return HTMLResponse(
+        render_label_html(
+            container_barcode=container.barcode,
+            direction=container.direction,
+            category=container.category,
+            gross_weight_g=container.weight_g,
+            marks=container_marks(container.container_kind, shipment_kinds),
+            seal_number=container.seal_number,
+            tara_number=container.tara_number,
+            formed_at=formed_at,
             reprint=False,
         )
     )
