@@ -263,7 +263,7 @@ export interface paths {
         };
         /**
          * Outgoing Invoice
-         * @description Накладная ф.23а на всю исходящую почту — только количества (BR-010, SC-001 шаг 8).
+         * @description Накладная ф.23а на сформированную почту — только количества (BR-010/029).
          */
         get: operations["outgoing_invoice_api_documents_outgoing_invoice_get"];
         put?: never;
@@ -334,6 +334,11 @@ export interface components {
             seal_number?: string | null;
             /** Tara Weight G */
             tara_weight_g?: number | null;
+            /**
+             * Confirm Clear Items
+             * @default false
+             */
+            confirm_clear_items: boolean;
         };
         /** ContainerIn */
         ContainerIn: {

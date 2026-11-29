@@ -478,3 +478,150 @@ def test_create_normalizes_blank_strings(client: TestClient) -> None:
     res = client.post("/api/containers", json={"container_kind": "   "})
     assert res.status_code == 422
     assert "обязателен" in res.json()["detail"]
+
+
+# --- Issue #23: смена параметров непустой ёмкости очищает вложения -----------
+# Спека-дельта: openspec/changes/23-container-param-change/ — Requirement
+# «Смена параметров непустой ёмкости» (руководство СИП 3.1.2).
+
+
+def set_label_printed(session_factory, container_id: int) -> None:
+    async def _seed() -> None:
+        async with session_factory() as session:
+            container = await session.get(Container, container_id)
+            container.label_printed = True
+            await session.commit()
+
+    asyncio.run(_seed())
+
+
+def add_weight_item(client: TestClient, container_id: int, weight_g: int = 4_000) -> None:
+    res = client.post(
+        f"/api/containers/{container_id}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": weight_g},
+    )
+    assert res.status_code == 200, res.text
+
+
+def test_details_param_change_confirmed_clears_items_and_resets_label(
+    client: TestClient, session_factory
+) -> None:
+    """Scenario: Смена параметров с подтверждением — вложения исключены,
+    брутто = тара, «ярлык напечатан» сброшен."""
+    container_id = create_container(client, tara_weight_g=500)
+    add_weight_item(client, container_id)
+    set_label_printed(session_factory, container_id)
+
+    unconfirmed = client.put(
+        f"/api/containers/{container_id}/details", json={"content_kind": "С ТМЦ"}
+    )
+    assert unconfirmed.status_code == 409
+    assert "исключит" in unconfirmed.json()["detail"]
+    before = client.get(f"/api/containers/{container_id}").json()
+    assert len(before["items"]) == 1
+    assert before["label_printed"] is True
+
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={"content_kind": "С ТМЦ", "confirm_clear_items": True},
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["content_kind"] == "С ТМЦ"
+    assert body["category"] == "с ТМЦ"  # BR-024 по виду вложения, состав пуст
+    assert body["items"] == []
+    assert body["weight_g"] == 500  # брутто = масса тары
+    assert body["label_printed"] is False
+
+
+def test_details_tara_model_change_confirmed_clears_items(client: TestClient) -> None:
+    """Issue #23: модель тары входит в тройку параметров, очищающих состав."""
+    container_id = create_container(client, tara_model="П-II-01")
+    add_weight_item(client, container_id)
+
+    unconfirmed = client.put(
+        f"/api/containers/{container_id}/details", json={"tara_model": "П-II-02"}
+    )
+    assert unconfirmed.status_code == 409
+
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={"tara_model": "П-II-02", "confirm_clear_items": True},
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["tara_model"] == "П-II-02"
+    assert body["items"] == []
+
+
+def test_details_other_fields_keep_items_without_confirmation(client: TestClient) -> None:
+    """Scenario: Параметры не менялись — прочие реквизиты не трогают состав."""
+    container_id = create_container(client)
+    add_weight_item(client, container_id)
+
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={"tara_number": "00417731", "seal_number": "543210"},
+    )
+    assert res.status_code == 200, res.text
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["tara_number"] == "00417731"
+    assert len(body["items"]) == 1
+    assert body["weight_g"] == 4_000
+
+
+def test_details_confirm_flag_without_param_change_keeps_items(client: TestClient) -> None:
+    """Подтверждение без фактической смены параметров не чистит состав
+    (защита от случайного confirm_clear_items в запросе)."""
+    container_id = create_container(client)
+    add_weight_item(client, container_id)
+
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={"tara_number": "00417731", "confirm_clear_items": True},
+    )
+    assert res.status_code == 200, res.text
+    assert len(client.get(f"/api/containers/{container_id}").json()["items"]) == 1
+
+
+def test_details_param_change_on_empty_container_needs_no_confirmation(
+    client: TestClient,
+) -> None:
+    """Пустая ёмкость: смена параметров без подтверждения — чистить нечего."""
+    container_id = create_container(client)
+
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={"content_kind": "С ТМЦ", "container_kind": "мешок"},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["content_kind"] == "С ТМЦ"
+    assert body["container_kind"] == "мешок"
+
+
+def test_details_confirmed_clear_rejected_when_tara_over_new_limit(
+    client: TestClient,
+) -> None:
+    """RT-008: тара сверх нового лимита — 409 до очистки; состав и реквизиты
+    остаются прежними (атомарность отказа)."""
+    container_id = create_container(client, container_kind="паллета")  # лимит 500 кг
+    add_weight_item(client, container_id, 1_000)
+
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={
+            "container_kind": "ящик",  # лимит 10 кг
+            "tara_weight_g": 20_000,
+            "confirm_clear_items": True,
+        },
+    )
+    assert res.status_code == 409
+    assert "Переполнение" in res.json()["detail"]
+
+    body = client.get(f"/api/containers/{container_id}").json()
+    assert body["container_kind"] == "паллета"
+    assert body["max_weight_g"] == 500_000
+    assert body["tara_weight_g"] == 0
+    assert len(body["items"]) == 1
+    assert body["weight_g"] == 1_000

@@ -369,11 +369,32 @@ async def update_container_details(
     content_kind = _clean_str(payload.content_kind)
     _validate_content_kind(content_kind)
 
-    # RS-015: считаем итог ДО изменений — сохранение атомарно, при отказе
-    # состояние не меняется (RT-008). Смена вида тары переносит справочный лимит.
+    updates = payload.model_dump(exclude_unset=True)
     sent_kind = _clean_str(payload.container_kind)
     new_kind = sent_kind or container.container_kind
     kind_changed = sent_kind is not None and sent_kind != container.container_kind
+    sent_tara_model = _clean_str(payload.tara_model)
+    content_changed = "content_kind" in updates and content_kind != container.content_kind
+    tara_model_changed = "tara_model" in updates and sent_tara_model != container.tara_model
+
+    # Issue #23 (руководство СИП 3.1.2): смена вида вложения / вида ёмкости /
+    # модели тары у непустой ёмкости исключает все вложения — только после
+    # явного подтверждения; без него состояние не меняется (RT-008).
+    items = await _container_items(container_id, session)
+    clears_items = (kind_changed or content_changed or tara_model_changed) and bool(items)
+    if clears_items and not payload.confirm_clear_items:
+        items_weight = sum(item.weight_g for item in items)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Смена вида вложения, вида ёмкости или модели тары исключит все "
+                f"вложения из ёмкости ({len(items)} шт., {items_weight} г). "
+                "Повторите сохранение с подтверждением очистки (confirm_clear_items)"
+            ),
+        )
+
+    # RS-015: считаем итог ДО изменений — сохранение атомарно, при отказе
+    # состояние не меняется (RT-008). Смена вида тары переносит справочный лимит.
     if kind_changed:
         reference_limit = KIND_MAX_WEIGHT_G.get(new_kind)
         if reference_limit is None:
@@ -388,7 +409,11 @@ async def update_container_details(
         effective_limit = container.max_weight_g
 
     new_tara = payload.tara_weight_g if payload.tara_weight_g is not None else container.tara_weight_g
-    new_weight = container.weight_g - container.tara_weight_g + new_tara
+    if clears_items:
+        # После очистки брутто = масса тары (issue #23): лимит проверяем по ней
+        new_weight = new_tara
+    else:
+        new_weight = container.weight_g - container.tara_weight_g + new_tara
     if effective_limit is not None and new_weight > effective_limit:
         raise HTTPException(
             status_code=409,
@@ -398,11 +423,11 @@ async def update_container_details(
             ),
         )
 
-    updates = payload.model_dump(exclude_unset=True)
     effective_content = content_kind if "content_kind" in updates else container.content_kind
-    content_changed = "content_kind" in updates and content_kind != container.content_kind
-    items = await _container_items(container_id, session)
-    shipments = await _shipments_for_items(items, session)
+    # Очищаемый состав не проверяем по матрице: после подтверждения вложений
+    # не останется — оператор раскладывает их заново (issue #23)
+    effective_items = [] if clears_items else items
+    shipments = await _shipments_for_items(effective_items, session)
     rejection = composition_rejection(
         content_kind=effective_content,
         container_kind=new_kind,
@@ -431,7 +456,7 @@ async def update_container_details(
     elif category_sent or content_changed or kind_changed:
         new_category = derive_container_category(effective_content, new_kind, shipments)
         if new_category is None and (
-            items or effective_content not in (None, "С рег. отправлениями")
+            effective_items or effective_content not in (None, "С рег. отправлениями")
         ):
             raise HTTPException(
                 status_code=409,
@@ -447,7 +472,7 @@ async def update_container_details(
     cleaned_fields = {
         "content_kind": content_kind,
         "container_kind": sent_kind,
-        "tara_model": _clean_str(payload.tara_model),
+        "tara_model": sent_tara_model,
         "tara_number": _clean_str(payload.tara_number),
         "seal_number": _clean_str(payload.seal_number),
     }
@@ -458,6 +483,11 @@ async def update_container_details(
     if payload.tara_weight_g is not None:
         container.tara_weight_g = payload.tara_weight_g
     container.max_weight_g = effective_limit
+    if clears_items:
+        for item in items:
+            await session.delete(item)
+        # Состав изменился — ярлык, если печатался, требует повторной печати
+        container.label_printed = False
     container.weight_g = new_weight
     await session.commit()
     await session.refresh(container)

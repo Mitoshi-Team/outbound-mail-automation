@@ -63,6 +63,9 @@ class ContainerDetailsIn(BaseModel):
     tara_number: str | None = None
     seal_number: str | None = None
     tara_weight_g: int | None = Field(default=None, ge=0)
+    # Issue #23: смена вида вложения/вида ёмкости/модели тары у непустой ёмкости
+    # очищает вложения — только после явного подтверждения оператора.
+    confirm_clear_items: bool = False
 
 
 class ContainersListOut(BaseModel):
