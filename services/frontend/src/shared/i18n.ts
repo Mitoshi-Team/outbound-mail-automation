@@ -95,6 +95,13 @@ const ru = {
   "containers.details.readOnly": "просмотр — ёмкость закрыта",
   "containers.details.incomplete": "Закрытие заблокировано — заполните обязательные реквизиты",
   "containers.details.invalidTaraWeight": "Масса тары — целое число граммов (например, 500). Проверьте ввод — реквизиты не сохранены.",
+  // Issue #23: смена параметров непустой ёмкости очищает вложения
+  "containers.details.clearItems":
+    "Смена параметров исключит все вложения из ёмкости: {count} шт., {weight} г. После подтверждения состав и вес обнулятся, ярлык потребует повторной печати.",
+  "containers.details.clearItemsLimit":
+    "Новый лимит массы ({limit} г) меньше текущего веса вложений ({weight} г).",
+  "containers.details.clearItemsConfirm": "Сменить",
+  "containers.details.clearItemsCancel": "Отменить",
 
   // Негабарит → группа РПО (BR-004, SC-010)
   "containers.rpo.notice": "Отправление не помещается ни в одну ёмкость — сгруппируйте его в группу РПО.",

@@ -170,6 +170,8 @@ export interface ContainerDetailsInput {
   seal_number: string | null;
   /** Масса тары как введена оператором; пустая строка = не менять (RS-011) */
   tara_weight_raw: string;
+  /** Issue #23: оператор подтвердил очистку вложений при смене параметров */
+  confirm_clear_items?: boolean;
 }
 
 /**
@@ -194,6 +196,7 @@ export async function saveContainerDetails(
       tara_number: input.tara_number,
       seal_number: input.seal_number,
       ...(parse.value != null ? { tara_weight_g: parse.value } : {}),
+      confirm_clear_items: input.confirm_clear_items ?? false,
     },
   });
   if (error === undefined) {

@@ -618,7 +618,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "Outgoing Invoice",
-        "description": "Накладная ф.23а на всю исходящую почту — только количества (BR-010, SC-001 шаг 8).",
+        "description": "Накладная ф.23а на сформированную почту — только количества (BR-010/029).",
         "operationId": "outgoing_invoice_api_documents_outgoing_invoice_get",
         "responses": {
           "200": {
@@ -756,6 +756,11 @@
               }
             ],
             "title": "Tara Weight G"
+          },
+          "confirm_clear_items": {
+            "type": "boolean",
+            "title": "Confirm Clear Items",
+            "default": false
           }
         },
         "type": "object",

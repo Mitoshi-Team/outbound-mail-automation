@@ -44,10 +44,15 @@ def create_container(
     *,
     kind: str = "ящик",
     content_kind: str | None = REGISTERED,
+    tara_model: str | None = None,
 ) -> dict:
     res = client.post(
         "/api/containers",
-        json={"container_kind": kind, "content_kind": content_kind},
+        json={
+            "container_kind": kind,
+            "content_kind": content_kind,
+            **({"tara_model": tara_model} if tara_model else {}),
+        },
     )
     assert res.status_code == 200, res.text
     return res.json()
@@ -367,32 +372,45 @@ def test_details_auto_value_and_next_attachment_recalculate_override(
 
 
 @pytest.mark.parametrize(
-    ("details", "rule"),
+    ("details", "field", "new_value"),
     [
-        ({"container_kind": "мешок М"}, "BR-006"),
-        ({"container_kind": "мешок М", "category": "заказная"}, "BR-006"),
-        ({"content_kind": "С ТМЦ"}, "BR-005"),
-        ({"content_kind": "С ТМЦ", "category": "с ТМЦ"}, "BR-005"),
+        ({"container_kind": "мешок М"}, "container_kind", "мешок М"),
+        ({"container_kind": "мешок М", "category": "заказная"}, "container_kind", "мешок М"),
+        ({"content_kind": "С ТМЦ"}, "content_kind", "С ТМЦ"),
+        ({"content_kind": "С ТМЦ", "category": "с ТМЦ"}, "content_kind", "С ТМЦ"),
     ],
 )
-def test_details_revalidate_existing_composition_without_state_change(
-    client: TestClient, session_factory, details: dict, rule: str
+def test_details_param_change_requires_confirmation_and_clears_items(
+    client: TestClient, session_factory, details: dict, field: str, new_value: str
 ) -> None:
-    """Scenario: Запрещённое вложение — новые реквизиты проверяют весь состав.
+    """Issue #23: смена параметров непустой ёмкости — подтверждение + очистка.
 
-    Регрессия ревью PR #27: и автоматическая, и ручная категория не должны
-    обходить BR-005/BR-006; отказ обязан оставить все реквизиты без изменений.
+    Уточняет поведение #22 (RT-006): вместо отклонения несовместимого состава
+    новые параметры применяются после подтверждения, а вложения исключаются —
+    оператор раскладывает их заново (руководство СИП 3.1.2). Проверка состава
+    остаётся на вложении (add_item) и закрытии (тест ниже).
     """
     seed_shipment(session_factory, "IN261116000080", category="Заказное")
     container = create_container(client)
     assert add_item(client, container["id"], "IN261116000080").status_code == 200
     before = client.get(f"/api/containers/{container['id']}").json()
 
-    rejected = client.put(f"/api/containers/{container['id']}/details", json=details)
+    unconfirmed = client.put(f"/api/containers/{container['id']}/details", json=details)
 
-    assert rejected.status_code == 409
-    assert rule in rejected.json()["detail"]
+    assert unconfirmed.status_code == 409
+    assert "исключит" in unconfirmed.json()["detail"]
     assert client.get(f"/api/containers/{container['id']}").json() == before
+
+    confirmed = client.put(
+        f"/api/containers/{container['id']}/details",
+        json={**details, "confirm_clear_items": True},
+    )
+
+    assert confirmed.status_code == 200, confirmed.text
+    body = confirmed.json()
+    assert body["items"] == []
+    assert body["weight_g"] == body["tara_weight_g"]
+    assert body[field] == new_value
 
 
 def seed_pallet_with_removable_first_class(
@@ -411,13 +429,11 @@ def seed_pallet_with_removable_first_class(
         category="Заказное",
     )
     seed_shipment(session_factory, "IN261116000003", category="Заказное")
-    container = create_container(client, kind="паллета")
+    # Реквизиты — до вложений: смена модели тары у непустой ёмкости
+    # очищает состав (issue #23), для сценария закрытия нужен именно состав
+    container = create_container(client, kind="паллета", tara_model="П-II-01")
     for barcode in ("IN261116000003", "IN261116000002", "IN261116000001"):
         assert add_item(client, container["id"], barcode).status_code == 200
-    saved = client.put(
-        f"/api/containers/{container['id']}/details", json={"tara_model": "П-II-01"}
-    )
-    assert saved.status_code == 200, saved.text
     return container
 
 

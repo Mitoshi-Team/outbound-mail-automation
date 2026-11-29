@@ -9,6 +9,7 @@ import { t } from "../shared/i18n";
 import type { Container } from "../shared/types";
 import { Button, Input, Modal, WarningBanner } from "../ui";
 import { saveContainerDetails } from "./containerActions";
+import { defaultMaxWeightG } from "./kindLimits";
 import { missingRequisites } from "./requisites";
 
 type Props = {
@@ -19,6 +20,56 @@ type Props = {
   readOnly?: boolean;
   onClose: () => void;
 };
+
+/** Черновик реквизитов, влияющих на очистку состава (issue #23). */
+export interface DetailsDraft {
+  contentKind: string;
+  kind: string;
+  taraModel: string;
+}
+
+export interface ClearItemsWarning {
+  itemsCount: number;
+  itemsWeightG: number;
+  /** Справочный лимит нового вида тары; null — вид вне справочника (BR-003) */
+  newLimitG: number | null;
+}
+
+/**
+ * Issue #23 (руководство СИП 3.1.2): смена вида вложения / вида ёмкости /
+ * модели тары у непустой ёмкости исключит все вложения — предупреждение до
+ * сохранения. Сравнение нормализованных значений повторяет бэкенд (_clean_str).
+ */
+export function clearItemsWarning(
+  container: Container,
+  draft: DetailsDraft,
+): ClearItemsWarning | null {
+  const contentChanged = (draft.contentKind || null) !== (container.content_kind ?? null);
+  const kindChanged = draft.kind !== container.container_kind;
+  const taraModelChanged = (draft.taraModel.trim() || null) !== (container.tara_model ?? null);
+  if ((!contentChanged && !kindChanged && !taraModelChanged) || container.items.length === 0) {
+    return null;
+  }
+  return {
+    itemsCount: container.items.length,
+    itemsWeightG: container.items.reduce((sum, item) => sum + item.weight_g, 0),
+    newLimitG: defaultMaxWeightG(draft.kind) ?? null,
+  };
+}
+
+/** Текст предупреждения: i18n + подстановка значений (RS-009). */
+export function clearItemsWarningText(warning: ClearItemsWarning): string {
+  const base = t("containers.details.clearItems")
+    .replace("{count}", String(warning.itemsCount))
+    .replace("{weight}", String(warning.itemsWeightG));
+  if (warning.newLimitG !== null && warning.newLimitG < warning.itemsWeightG) {
+    // RS-015: новый лимит меньше текущего веса вложений — предупреждаем отдельно
+    return `${base} ${t("containers.details.clearItemsLimit")
+      .replace("{limit}", String(warning.newLimitG))
+      .replace("{weight}", String(warning.itemsWeightG))}`;
+  }
+  return base;
+}
 
 /**
  * Modal реквизитов ёмкости (спека containers, «Реквизиты ёмкости», change #10):
@@ -38,9 +89,14 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
   );
   const [error, setError] = useState<string | null>(warning);
   const [saving, setSaving] = useState(false);
+  // Issue #23: предупреждение о смене параметров и очистке вложений
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const pendingClear = readOnly
+    ? null
+    : clearItemsWarning(container, { contentKind, kind, taraModel });
+  const showClearConfirm = confirmingClear && pendingClear !== null;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persist = async (confirmClear: boolean) => {
     setSaving(true);
     const failure = await saveContainerDetails(container.id, {
       content_kind: contentKind || null,
@@ -51,6 +107,7 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
       tara_number: taraNumber.trim() || null,
       seal_number: sealNumber.trim() || null,
       tara_weight_raw: taraWeight,
+      confirm_clear_items: confirmClear,
     });
     setSaving(false);
     if (failure === null) {
@@ -58,6 +115,17 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
       return;
     }
     setError(failure);
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pendingClear !== null && !confirmingClear) {
+      // Первое сохранение — только предупреждение; состав не меняется
+      setError(null);
+      setConfirmingClear(true);
+      return;
+    }
+    await persist(confirmingClear && pendingClear !== null);
   };
 
   return (
@@ -69,6 +137,24 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
       {!readOnly && error && (
         <WarningBanner tone={warning === error ? "warning" : "error"}>
           <div>{error}</div>
+        </WarningBanner>
+      )}
+      {!readOnly && showClearConfirm && pendingClear && (
+        <WarningBanner tone="warning">
+          <div>{clearItemsWarningText(pendingClear)}</div>
+          <div className="ui-modal__footer">
+            <Button type="button" disabled={saving} onClick={() => void persist(true)}>
+              {t("containers.details.clearItemsConfirm")}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving}
+              onClick={() => setConfirmingClear(false)}
+            >
+              {t("containers.details.clearItemsCancel")}
+            </Button>
+          </div>
         </WarningBanner>
       )}
       <form className="ui-form" onSubmit={(e) => void submit(e)}>
@@ -132,7 +218,7 @@ export function ContainerDetailsModal({ container, warning, readOnly = false, on
             onChange={(e) => setTaraWeight(e.target.value)}
           />
         </label>
-        {!readOnly && (
+        {!readOnly && !showClearConfirm && (
           <Button type="submit" disabled={saving}>
             {t("containers.details.save")}
           </Button>
