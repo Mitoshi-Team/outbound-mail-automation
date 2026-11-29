@@ -80,32 +80,29 @@ async def test_parallel_first_prints_share_formation_date(
     """RS-012/RS-018: гонка первой печати — оба ярлыка и перепечатка показывают
     одно значение, сохранённое в БД.
 
-    Детерминированное воспроизведение (сценарий ревьюера): транзакция A держит
-    блокировку строки, оба POST читают label_formed_at = NULL и блокируются
-    на записи — фиксация A отпускает их в очередь записи. Без атомарного
-    COALESCE второй setattr перетирал дату первым значением.
+    Детерминированное воспроизведение (сценарий ревьюера): барьер отпирается,
+    только когда ОБА POST прочитали label_formed_at = NULL, — после этого оба
+    пишут, и без атомарного COALESCE второй setattr перетирает дату первым
+    значением. Скриптированный datetime.now() даёт разные значения (10:00:01,
+    10:00:02), чтобы различие ловилось в любую секунду.
     """
-    from sqlalchemy import select
-
     monkeypatch.setattr(documents_router, "datetime", _ScriptedDatetime)
     _ScriptedDatetime.calls = 0
     container_id = await _seed_container(pg_session_factory)
 
-    async with pg_session_factory() as session_a:
-        await session_a.execute(
-            select(Container).where(Container.id == container_id).with_for_update()
-        )
-        post_first = asyncio.create_task(
-            http_client.post(f"/api/documents/containers/{container_id}/label")
-        )
-        await asyncio.sleep(0.2)  # POST №1 дошёл до блокировки строки
-        post_second = asyncio.create_task(
-            http_client.post(f"/api/documents/containers/{container_id}/label")
-        )
-        await asyncio.sleep(0.2)  # POST №2 прочитал NULL и тоже ждёт записи
-        await session_a.commit()  # A фиксируется — оба POST пишут по очереди
-        responses = await asyncio.gather(post_first, post_second)
+    # Явная синхронизация вместо sleep (ревью PR #29): барьер с таймаутом —
+    # оба POST гарантированно прочитали NULL до того, как кому-то разрешена запись
+    loaded_barrier = asyncio.Barrier(2)
 
+    async def _wait_both_loaded(container_id: int) -> None:
+        await asyncio.wait_for(loaded_barrier.wait(), timeout=5)
+
+    monkeypatch.setattr(documents_router, "_after_container_loaded", _wait_both_loaded)
+
+    responses = await asyncio.gather(
+        http_client.post(f"/api/documents/containers/{container_id}/label"),
+        http_client.post(f"/api/documents/containers/{container_id}/label"),
+    )
     assert all(response.status_code == 200 for response in responses)
 
     db_date = await _formation_date(pg_session_factory, container_id)

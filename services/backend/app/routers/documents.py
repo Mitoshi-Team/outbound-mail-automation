@@ -36,6 +36,12 @@ from app.schemas import DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
 
+# Точка синхронизации для детерминированных тестов гонки первой печати
+# (интеграционные, RT-010): в проде хук не установлен — ожидания нет.
+# Тест подменяет его барьером «оба POST прочитали label_formed_at = NULL».
+async def _after_container_loaded(container_id: int) -> None:
+    return None
+
 SHIPMENT_KIND_UNDEFINED = "вид не определён"
 
 # Графы количеств ф.23а в порядке официального макета (BR-022,
@@ -215,6 +221,7 @@ async def print_label(
 ) -> HTMLResponse:
     """Первичная печать ярлыка ёмкости (спека documents, «Первичная печать ярлыка»)."""
     container, shipment_kinds = await _load_label_context(container_id, session)
+    await _after_container_loaded(container_id)
     if container.container_kind == RPO_GROUP_KIND:
         # BR-004: на группу РПО печатается ф.16, ярлыка у неё нет
         raise HTTPException(
@@ -239,19 +246,6 @@ async def print_label(
     if isinstance(formed_at, str):  # SQLite (unit-набор, RT-009) возвращает строку
         formed_at = datetime.fromisoformat(formed_at)
     await session.commit()
-    return HTMLResponse(
-        render_label_html(
-            container_barcode=container.barcode,
-            direction=container.direction,
-            category=container.category,
-            gross_weight_g=container.weight_g,
-            marks=container_marks(container.container_kind, shipment_kinds),
-            seal_number=container.seal_number,
-            tara_number=container.tara_number,
-            formed_at=formed_at,
-            reprint=False,
-        )
-    )
     return HTMLResponse(
         render_label_html(
             container_barcode=container.barcode,
