@@ -8,19 +8,24 @@
 import asyncio
 import re
 
+from datetime import datetime
+
 from fastapi.testclient import TestClient
 
 from app.marks import container_marks
-from app.models import Shipment
+from app.models import Container, Shipment
 from app.rendering import (
     WATERMARK_TEXT,
     format_invoice_weight_g,
     format_label_weight_g,
+    linear_barcode_svg,
 )
 from app.routers.documents import (
+    INVOICE_GRID_TITLES,
     InvoiceContainerData,
     outgoing_invoice_columns,
 )
+from app.rendering import render_invoice_html
 
 
 WATERMARK_DIV = re.compile(r'<div class="watermark">.*?</div>', re.DOTALL)
@@ -143,6 +148,64 @@ def test_label_weight_in_kg_plus_grams_format() -> None:
     assert format_label_weight_g(14_005) == "14 кг 005 г"
 
 
+# --- Линейный штрихкод Code 128 (ревью PR #29, P1): считывается сканером ---
+
+_BARCODE_RECT = re.compile(
+    r'<rect x="([\d.]+)mm" y="[\d.]+mm" width="([\d.]+)mm" height="[\d.]+mm" style="fill:black;"'
+)
+_MODULE_MM = 0.32
+
+
+def _decode_code128_svg(svg: str) -> str:
+    """Декодер Code 128 для SVG бэкенда: bars → модули → символы → цифры ШИ.
+
+    Проверяет, что штрихкод в печатной форме кодирует ровно тот ШИ, который
+    напечатан цифрами (ревью PR #29, P1). Таблицы паттернов — из python-barcode
+    (кодируем и декодируем им); независимость проверки — в парсинге SVG и
+    восстановлении данных из бар-паттерна.
+    """
+    import barcode.charsets.code128 as tables
+
+    bars = [(float(x), float(w)) for x, w in _BARCODE_RECT.findall(svg)]
+    assert bars, "в SVG нет штрихов штрихкода"
+    modules = ""
+    previous_end = 0.0
+    for index, (x, width) in enumerate(bars):
+        if index > 0:
+            modules += "0" * round((x - previous_end) / _MODULE_MM)
+        modules += "1" * round(width / _MODULE_MM)
+        previous_end = x + width
+    symbols = (len(modules) - 13) // 11
+    assert len(modules) == symbols * 11 + 13, f"неожиданная длина паттерна: {len(modules)}"
+    # Символ Stop = 11 модулей таблицы + финальная двойная черта (13 суммарно) —
+    # штрихкод не обрезан
+    assert modules[-13:] == tables.STOP + "11", modules[-13:]
+    values = [tables.CODES.index(modules[i * 11:(i + 1) * 11]) for i in range(symbols)]
+    assert values[0] == 105  # Start C: 16 цифр ШИ кодируются парами
+    # Контрольная сумма Code 128 — дополнительная защита от порчи паттерна
+    checksum = values[-1]
+    assert checksum == (105 + sum(i * v for i, v in enumerate(values[:-1]))) % 103
+    return "".join(str(v).zfill(2) for v in values[1:-1])
+
+
+def test_linear_barcode_svg_encodes_same_barcode() -> None:
+    """[P1 ревью]: Code 128 SVG декодируется ровно в напечатанный ШИ."""
+    assert _decode_code128_svg(linear_barcode_svg("8200000000000007")) == "8200000000000007"
+
+
+def test_label_prints_linear_barcode_of_container_barcode(client: TestClient) -> None:
+    """[P1 ревью]: на ярлыке линейный штрихкод, кодирующий ШИ цифр под ним."""
+    container_id = create_container(client)
+    container_barcode = client.get(f"/api/containers/{container_id}").json()["barcode"]
+
+    html = client.post(f"/api/documents/containers/{container_id}/label").text
+
+    assert f'<div class="barcode-text">{container_barcode}</div>' in html
+    svg = re.search(r"<svg[\s\S]*?</svg>", html)
+    assert svg is not None, "на ярлыке нет линейного штрихкода"
+    assert _decode_code128_svg(svg.group(0)) == container_barcode
+
+
 def test_label_marks_in_reference_order() -> None:
     """BR-009: отметки на ярлыке в фиксированном порядке справочника."""
     # Глобальный порядок проверяем чистой функцией: после уточнения BR-005
@@ -211,6 +274,46 @@ def test_print_sets_printed_flag_idempotently(client: TestClient) -> None:
     assert docs["items"][0]["label_printed"] is True
 
 
+def _set_label_formed_at(container_id: int, formed_at: datetime, session_factory) -> None:
+    """Прямая запись даты формирования — имитация «печать была раньше» (RT-007)."""
+
+    async def _seed() -> None:
+        from sqlalchemy import select
+
+        async with session_factory() as session:
+            container = (
+                (await session.execute(select(Container).where(Container.id == container_id)))
+                .scalars()
+                .one()
+            )
+            container.label_formed_at = formed_at
+            await session.commit()
+
+    asyncio.run(_seed())
+
+
+def test_label_reprint_keeps_formation_date(
+    client: TestClient, session_factory
+) -> None:
+    """[P2 ревью]: перепечатка (в другой день) не меняет дату формирования ярлыка.
+
+    Дата фиксируется первой печатью: повторный POST и GET-перепечатка выводят
+    сохранённое значение, а не текущий момент рендера.
+    """
+    container_id = create_container(client)
+    assert client.post(f"/api/documents/containers/{container_id}/label").status_code == 200
+
+    formed_at = datetime(2026, 11, 1, 12, 30, 0)
+    _set_label_formed_at(container_id, formed_at, session_factory)
+
+    reprint = client.get(f"/api/documents/containers/{container_id}/label").text
+    assert "01.11.2026г. 12:30:00" in reprint
+
+    # Повторная первичная печать дату тоже не перетирает (дата уже зафиксирована)
+    reprinted = client.post(f"/api/documents/containers/{container_id}/label").text
+    assert "01.11.2026г. 12:30:00" in reprinted
+
+
 def test_print_missing_container_returns_404(client: TestClient) -> None:
     """Граничный случай (RT-008): печать несуществующей ёмкости — 404, не 500."""
     assert client.post("/api/documents/containers/999999/label").status_code == 404
@@ -273,8 +376,9 @@ def test_invoice_shows_official_columns(client: TestClient, session_factory) -> 
     ):
         assert column in html
     # Заказной состав трёх ёмкостей → «С заказной корр.», суммарный вес 4 кг (BR-026)
-    assert "<td>3</td>" in html
-    assert "4.000" in html
+    assert '<td data-col="С заказной корр.">3</td>' in html
+    assert '<td data-col="С заказной корр.">4.000</td>' in html
+    assert '<td data-col="Всего ёмкостей">3</td>' in html
     assert ">пусто<" in html  # нулевой вес выводится «пусто» (BR-026)
     # Без перечня РПО: ни ШИ отправлений, ни ШИ ёмкостей в накладной нет (BR-010)
     for absent in (
@@ -321,11 +425,17 @@ def test_invoice_rpo_group_with_ems_goes_to_ems_column(
 
     html = client.get("/api/documents/outgoing-invoice").text
 
-    # Вес 501.000 кг ровно трижды: графа «EMS», «Всего ёмкостей»,
-    # «Всего РПО, пересылаемых открыто» — ни одна лишняя графа его не получила
-    assert html.count("501.000") == 3, html
-    assert "Группа РПО" in html  # графа есть, но вес/количество в ней нулевые
-    assert ">пусто<" in html  # нулевые веса граф — «пусто» (BR-026)
+    # Проверка по конкретным графам, а не по числу вхождений подстроки
+    # (ревью PR #29): EMS-группа — в «EMS», в «Гр. РПО» её нет, оба итога её видят
+    assert '<td data-col="EMS">1</td>' in html
+    assert '<td data-col="EMS">501.000</td>' in html
+    assert '<td data-col="Группа РПО">0</td>' in html
+    assert '<td data-col="Группа РПО">пусто</td>' in html
+    assert '<td data-col="Всего ёмкостей">1</td>' in html
+    assert '<td data-col="Всего ёмкостей">501.000</td>' in html
+    assert '<td data-col="Всего РПО, пересылаемых открыто">1</td>' in html
+    assert '<td data-col="Всего РПО, пересылаемых открыто">501.000</td>' in html
+    assert ">пусто<" in html  # нулевые веса остальных граф — «пусто» (BR-026)
     assert FIRST_BARCODE not in html  # только количества (BR-010)
 
 
@@ -398,5 +508,23 @@ def test_invoice_of_empty_outgoing_renders_zero_totals(client: TestClient) -> No
     html = client.get("/api/documents/outgoing-invoice").text
     assert "Накладная ф.23а" in html
     assert "Всего ёмкостей" in html
-    assert ">0</td>" in html  # количества граф — нули
-    assert ">пусто<" in html  # веса граф — «пусто» (BR-026)
+    assert '<td data-col="Всего ёмкостей">0</td>' in html
+    assert '>пусто<' in html  # веса граф — «пусто» (BR-026)
+
+
+def test_invoice_grid_fits_print_page() -> None:
+    """[P1 ревью]: 12 граф ф.23а не выталкиваются за печатную область A4/Letter.
+
+    Автоширина таблицы выталкивала итоговые графы за лист в PDF (Edge, A4/Letter).
+    Гарантия вёрстки: фиксированная раскладка + перенос длинных заголовков в
+    любую точку — колонки не превышают печатную область. Сверку реального PDF
+    («все 12 граф видны в диалоге печати») выполняет человек на ревью.
+    """
+    columns = outgoing_invoice_columns(
+        [InvoiceContainerData("ящик", "заказная", ["Без отметки"], 4_000, False)], []
+    )
+    html = render_invoice_html(columns=columns)
+    assert "table-layout: fixed" in html
+    assert "overflow-wrap: anywhere" in html
+    for title in (*INVOICE_GRID_TITLES, "Всего ёмкостей", "Всего РПО, пересылаемых открыто"):
+        assert title in html

@@ -6,10 +6,15 @@
 экранируются — модель тары и направление вводит оператор (RSec: HTML-инъекция).
 """
 
+import io
 import time
 
+from datetime import datetime
 from html import escape
 from typing import NamedTuple, Sequence
+
+import barcode
+from barcode.writer import SVGWriter
 
 # RS-010: конфигурационные константы печатных форм
 # BR-016: повторная печать помечается водяным знаком. Формулировка «копия ·
@@ -32,6 +37,26 @@ FORMATION_PLACE = "101000 МОСКВА"
 def format_label_weight_g(gross_weight_g: int) -> str:
     """Масса брутто ярлыка в формате «кг + г» официального образца: «4 кг 032 г» (BR-026)."""
     return f"{gross_weight_g // 1000} кг {gross_weight_g % 1000:03d} г"
+
+
+def linear_barcode_svg(value: str) -> str:
+    """Линейный штрихкод Code 128 в SVG — считывается сканером, а не только цифрами.
+
+    Зависимость python-barcode (RSec-006): MIT, pure Python, SVG-райтер без
+    тяжёлых зависимостей (RS-003). Модуль 0.32 мм — Code 128 от 16-значного ШИ
+    (~121 модулей) даёт ~40 мм и входит в ячейку бланка с тихой зоной.
+    """
+    buffer = io.BytesIO()
+    barcode.get("code128", value, writer=SVGWriter()).write(
+        buffer,
+        options={
+            "module_width": 0.32,
+            "module_height": 12,
+            "write_text": False,  # цифры рисуем своим стилем под штрихкодом
+            "quiet_zone": 2,
+        },
+    )
+    return buffer.getvalue().decode()
 
 
 def format_invoice_weight_g(weight_g: int) -> str:
@@ -71,6 +96,12 @@ _PRINT_CSS = """
                   border: 2px solid #000; margin: 12px 0; font-weight: bold; }
   .doc .marks { margin-top: 8px; font-size: 14px; font-weight: bold; }
   .doc .notice { color: #666; font-size: 10px; margin-top: 16px; }
+  /* Печатная область A4/Letter при полях @page 12мм узкая: 12 граф ф.23а
+     помещаются только фиксированной раскладкой с переносом заголовков.
+     Ревью PR #29 P1: автоширина таблицы выталкивала итоговые графы за лист */
+  .doc .invoice-grid { table-layout: fixed; width: 100%; }
+  .doc .invoice-grid th, .doc .invoice-grid td { padding: 2px 3px; font-size: 9px;
+                                                   overflow-wrap: anywhere; text-align: center; }
   .doc .watermark { position: fixed; inset: 0; display: flex; align-items: center;
                     justify-content: center; pointer-events: none; z-index: -1; }
   .doc .watermark span { transform: rotate(-35deg); font-size: 48px;
@@ -95,13 +126,11 @@ _LABEL_CSS = """
   .label-grid .cell-category { font-size: 12pt; font-weight: bold; letter-spacing: 1px; }
   .label-grid .cell-weight { font-size: 11pt; }
   .label-grid .cell-barcode { vertical-align: bottom; }
-  /* ШИ — 16 цифр: моноширинный 10pt с интервалом 1px гарантированно входит в
-     левую (55%) ячейку нижней строки и на экране, и в печать (issue #21:
-     13pt/1.5px вылезали за границу ячейки) */
-  .label-grid .barcode { font-family: "Courier New", monospace; font-size: 10pt;
-                         letter-spacing: 1px; text-align: center; font-weight: bold;
-                         border-top: 2px solid #000; border-bottom: 2px solid #000;
-                         padding: 2mm 0; margin-bottom: 1mm; }
+  /* Линейный штрихкод Code 128 (SVG) + цифры ШИ под ним — как на образце
+     (reference/Ярлык_образец.png); размеры штрихкода даёт сам SVG */
+  .label-grid .barcode-svg svg { display: block; margin: 0 auto; }
+  .label-grid .barcode-text { font-family: "Courier New", monospace; font-size: 9pt;
+                              text-align: center; font-weight: bold; margin-top: 1mm; }
   .label-grid .cell-formed { text-align: center; font-size: 9pt; vertical-align: middle; }
   /* BR-016: повторная печать помечается водяным знаком (как на остальных формах) */
   .watermark { position: fixed; inset: 0; display: flex; align-items: center;
@@ -135,17 +164,30 @@ def render_label_html(
     marks: list[str],
     seal_number: str | None,
     tara_number: str | None,
+    formed_at: datetime | None,
     reprint: bool,
 ) -> str:
     """Ярлык ёмкости по официальному бланку 100×100 мм (BR-015, BR-026, спека documents).
 
     Состав полей — бланк (`reference/Ярлык_бланк.png`): категория ёмкости,
     отметка, «Куда», масса брутто «кг + г», пломба/тара (опционально — BR-015),
-    ШИ ёмкости, дата и место формирования. Вид вложения отдельным полем не
-    выводится: категория ёмкости определена по составу (BR-024) и выражает его.
+    линейный штрихкод + ШИ ёмкости, дата и место формирования. Дата фиксируется
+    первой печатью в БД — перепечатка её не меняет (ревью PR #29, P2). Вид
+    вложения отдельным полем не выводится: категория ёмкости определена по
+    составу (BR-024) и выражает его.
     """
     marks_html = ", ".join(escape(m) for m in marks)
-    formed_at = time.strftime("%d.%m.%Yг. %H:%M:%S")
+    # Дата формирования — из БД; fallback на текущее время для ёмкостей до миграции
+    formed_text = (
+        formed_at.strftime("%d.%m.%Yг. %H:%M:%S")
+        if formed_at is not None
+        else time.strftime("%d.%m.%Yг. %H:%M:%S")
+    )
+    barcode_html = (
+        f'<div class="barcode-svg">{linear_barcode_svg(container_barcode)}</div>'
+        if container_barcode
+        else ""
+    )
     body = f"""
     <table class="label-grid">
       <colgroup><col style="width: 55%"><col style="width: 45%"></colgroup>
@@ -161,11 +203,12 @@ def render_label_html(
       <tr><td colspan="2" class="cell-weight"><span class="hint">Масса (брутто)</span><span class="value">{format_label_weight_g(gross_weight_g)}</span></td></tr>
       <tr>
         <td class="cell-barcode">
-          <div class="barcode">{escape(container_barcode or "—")}</div>
+          {barcode_html}
+          <div class="barcode-text">{escape(container_barcode or "—")}</div>
           <span class="hint">ёмкость № (ШИ ёмкости)</span>
         </td>
         <td class="cell-formed">
-          {escape(formed_at)}<br>{escape(FORMATION_PLACE)}
+          {escape(formed_text)}<br>{escape(FORMATION_PLACE)}
           <span class="hint">дата и место формирования</span>
           <span class="hint">{escape(SYNTHETIC_NOTICE)}</span>
         </td>
@@ -225,11 +268,14 @@ def render_invoice_html(
     generated = time.strftime("%d.%m.%Y %H:%M")
     *grid, total_containers, total_open = columns
     header_cells = "".join(f"<th>{escape(c.title)}</th>" for c in grid)
+    # data-col — стабильный якорь для регрессий распределения: проверяем значение
+    # конкретной графы, а не число вхождений подстроки (ревью PR #29)
     count_cells = "".join(
-        f"<td>{c.count}</td>" for c in (*grid, total_containers, total_open)
+        f'<td data-col="{escape(c.title)}">{c.count}</td>'
+        for c in (*grid, total_containers, total_open)
     )
     weight_cells = "".join(
-        f"<td>{format_invoice_weight_g(c.weight_g)}</td>"
+        f'<td data-col="{escape(c.title)}">{format_invoice_weight_g(c.weight_g)}</td>'
         for c in (*grid, total_containers, total_open)
     )
     # Дата и место формирования в <title> — имя файла при «Сохранить как PDF» (issue #12)

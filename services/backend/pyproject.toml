@@ -9,6 +9,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30.0",
     "pydantic-settings>=2.6.0",
+    "python-barcode>=0.16.1",
 ]
 
 [dependency-groups]

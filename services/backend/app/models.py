@@ -1,4 +1,6 @@
-from sqlalchemy import BigInteger, Boolean, Index, Integer, String, UniqueConstraint, text
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, DateTime, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -67,6 +69,9 @@ class Container(Base):
     # «Ярлык напечатан» (спека documents, «Первичная печать ярлыка») — повторная
     # печать флаг не снимает (RS-012: мутация идемпотентна)
     label_printed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # «Дата и место формирования» ярлыка (бланк): фиксируется ПЕРВОЙ печатью —
+    # повторная печать дату не меняет (ревью PR #29, P2). NULL — до первой печати
+    label_formed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ContainerItem(Base):

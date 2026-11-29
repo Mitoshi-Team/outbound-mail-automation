@@ -14,6 +14,7 @@ iframe и печатает средствами браузера (PDF). Перв
 """
 
 from collections import defaultdict
+from datetime import datetime
 from typing import NamedTuple, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -221,8 +222,11 @@ async def print_label(
             detail="Группа РПО не закрывается ярлыком — печатается накладная ф.16 (BR-004)",
         )
     container.label_printed = True
-    # RS-012: повторный POST не создаёт второго эффекта — флаг ставится повторно,
-    # состав ярлыка всегда пересчитывается из актуального состояния ёмкости
+    # Дата формирования фиксируется ПЕРВОЙ печатью и не меняется при перепечатке
+    # (ревью PR #29, P2); RS-012: повторный POST не создаёт второго эффекта —
+    # флаг ставится повторно, состав ярлыка всегда пересчитывается из состояния
+    if container.label_formed_at is None:
+        container.label_formed_at = datetime.now()
     await session.commit()
     return HTMLResponse(
         render_label_html(
@@ -233,6 +237,7 @@ async def print_label(
             marks=container_marks(container.container_kind, shipment_kinds),
             seal_number=container.seal_number,
             tara_number=container.tara_number,
+            formed_at=container.label_formed_at,
             reprint=False,
         )
     )
@@ -258,6 +263,7 @@ async def reprint_label(
             marks=container_marks(container.container_kind, shipment_kinds),
             seal_number=container.seal_number,
             tara_number=container.tara_number,
+            formed_at=container.label_formed_at,
             reprint=True,
         )
     )
