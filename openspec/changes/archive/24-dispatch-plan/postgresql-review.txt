@@ -16,3 +16,20 @@ tests/integration/test_dispatch_migration.py::test_postgresql_replaces_legacy_gr
 
 Локальный сценарий (Edge, PostgreSQL 17.12):
 PASS Edge + PostgreSQL: scan, select route, attach, close, f.16, trip consignee in f.23a
+
+Повторное ревью, 29.11.2026
+postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg13+1)
+
+uv run --locked pytest -o addopts='' -q -rs
+129 passed, 1 warning in 17.26s
+(125 обычных тестов и 4 интеграционных на PostgreSQL, без пропусков)
+
+npm test
+Test Files  15 passed (15)
+     Tests  133 passed (133)
+npm run build
+✓ 76 modules transformed.
+✓ built in 1.18s
+
+PASS Edge + PostgreSQL: scan, select route, attach once despite list HTTP 503, reload, close, f.16, trip consignee in f.23a
+PASS Edge + PostgreSQL: unmatched index, blocked close, selection by index and air, persisted direction in label, trip consignee in invoice

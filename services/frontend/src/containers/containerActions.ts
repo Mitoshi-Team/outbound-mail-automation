@@ -12,7 +12,7 @@ import { parseWeightLimitG } from "./parseWeightLimit";
 
 /** Загрузить список ёмкостей в store; при ошибке — предупреждение в панели. */
 export async function loadContainers(): Promise<void> {
-  const { data, error } = await api.GET("/api/containers");
+  const { data, error } = await api.GET("/api/containers").catch((error: unknown) => ({ data: undefined, error }));
   const { setContainers, setContainerWarning } = useAppStore.getState();
   if (error === undefined && data) {
     setContainers(data.containers);
@@ -227,6 +227,5 @@ export async function sendToRpoGroup(route: DispatchChoice, shipment = useAppSto
     return false;
   }
   // Вложение — тот же контракт, что и для физических ёмкостей; лимита у группы нет (BR-003)
-  await addItemToContainer(data.id, shipment);
-  return !useAppStore.getState().containerWarning;
+  return addItemToContainer(data.id, shipment);
 }

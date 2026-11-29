@@ -24,7 +24,7 @@ def test_direction_lookup(client, index, method, names):
 
 
 def test_no_manual_direction_and_printed_forms(client):
-    """Scenario: Ручной ввод направления запрещён / Направление отсутствует в плане."""
+    """Scenario: Ручной ввод направления запрещён / Направление отсутствует в плане / В рейсе есть ёмкости с разными направлениями (documents)."""
     route = {"destination_index": "198261", "delivery_method": "Авиа", "direction": "Пулково 196140"}
     details = {"container_kind": "ящик", "content_kind": "С рег. отправлениями", "tara_model": "Я-1"}
     assert client.post("/api/containers", json={**details, **route, "direction": "Вручную"}).status_code == 409
@@ -102,6 +102,7 @@ def test_indices_include_imports_and_demo_without_duplicates(client, session_fac
 
 
 def test_group_cannot_be_converted_to_physical_container(client):
+    """Scenario: Группы РПО разделяются по направлению."""
     group = client.post("/api/containers/rpo-group").json()
     path = f"/api/containers/{group['id']}"
     response = client.put(path + "/details", json={"container_kind": " ящик "})
@@ -110,6 +111,7 @@ def test_group_cannot_be_converted_to_physical_container(client):
 
 
 def test_changing_direction_invalidates_label_and_invoice_entry(client):
+    """Scenario: Направление изменилось после печати."""
     route = {"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}
     created = client.post("/api/containers", json={"container_kind": "ящик", **route})
     assert created.status_code == 200
