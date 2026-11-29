@@ -6,6 +6,103 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/dispatch-plan": {
+      "get": {
+        "tags": [
+          "План направлений"
+        ],
+        "summary": "List Plan",
+        "operationId": "list_plan_api_dispatch_plan_get",
+        "parameters": [
+          {
+            "name": "index",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Index"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DispatchPlanOut"
+                  },
+                  "title": "Response List Plan Api Dispatch Plan Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dispatch-plan/indices": {
+      "get": {
+        "tags": [
+          "План направлений"
+        ],
+        "summary": "Destination Indices",
+        "operationId": "destination_indices_api_dispatch_plan_indices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Destination Indices Api Dispatch Plan Indices Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/shipments/{barcode}": {
       "get": {
         "tags": [
@@ -158,8 +255,25 @@
           "2. Формирование ёмкостей"
         ],
         "summary": "Ensure Rpo Group",
-        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.\nГонку параллельных запросов ловит partial unique index в БД. Руководство\nСИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»\nставится системой.",
+        "description": "Виртуальная группа РПО для негабарита (BR-004, SC-010).\n\nRS-012: одна открытая группа на направление, включая черновик без направления.\nГонку параллельных запросов ловит partial unique index в БД. Руководство\nСИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»\nставится системой.",
         "operationId": "ensure_rpo_group_api_containers_rpo_group_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContainerDetailsIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -167,6 +281,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ContainerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -679,6 +803,42 @@
     "schemas": {
       "ContainerDetailsIn": {
         "properties": {
+          "destination_index": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Index"
+          },
+          "delivery_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Method"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
           "content_kind": {
             "anyOf": [
               {
@@ -784,10 +944,35 @@
             "type": "string",
             "title": "Container Kind"
           },
+          "destination_index": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Index"
+          },
+          "delivery_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Method"
+          },
           "direction": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -897,6 +1082,28 @@
               }
             ],
             "title": "Barcode"
+          },
+          "destination_index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Index"
+          },
+          "delivery_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Method"
           },
           "direction": {
             "anyOf": [
@@ -1036,6 +1243,39 @@
         ],
         "title": "ContainersListOut"
       },
+      "DispatchPlanOut": {
+        "properties": {
+          "index_start": {
+            "type": "string",
+            "title": "Index Start"
+          },
+          "index_end": {
+            "type": "string",
+            "title": "Index End"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "direction": {
+            "type": "string",
+            "title": "Direction"
+          },
+          "synthetic": {
+            "type": "boolean",
+            "title": "Synthetic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index_start",
+          "index_end",
+          "method",
+          "direction",
+          "synthetic"
+        ],
+        "title": "DispatchPlanOut"
+      },
       "DocumentItemOut": {
         "properties": {
           "container_id": {
@@ -1142,6 +1382,17 @@
           "barcode": {
             "type": "string",
             "title": "Barcode"
+          },
+          "destination_index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Index"
           },
           "mail_kind": {
             "type": "string",

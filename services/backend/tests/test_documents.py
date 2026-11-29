@@ -40,11 +40,14 @@ def create_container(
 ) -> int:
     # Реквизиты заданы сразу: закрытие требует полные обязательные реквизиты
     # (спека containers, change #10); категорию вычисляет BR-024.
+    direction = direction or "Москва 101000"
     res = client.post(
         "/api/containers",
         json={
             "container_kind": kind,
             "direction": direction,
+            "destination_index": direction.split()[-1],
+            "delivery_method": "Наземный",
             "content_kind": "С рег. отправлениями",
             "tara_model": "П-II-01",
         },
@@ -89,7 +92,7 @@ def test_create_container_generates_barcode_and_direction(client: TestClient) ->
     """ШИ ёмкости — 16 цифр (BR-007), направление сохраняется (BR-002)."""
     res = client.post(
         "/api/containers",
-        json={"container_kind": "ящик", "direction": "Москва 101000"},
+        json={"container_kind": "ящик", "destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"},
     )
     assert res.status_code == 200, res.text
     body = res.json()
@@ -402,6 +405,12 @@ def test_invoice_rpo_group_with_ems_goes_to_ems_column(
     негабарит (BR-004), поэтому EMS-отправление синтетически негабаритное.
     """
 
+    route = {
+        "destination_index": "101000",
+        "delivery_method": "Наземный",
+        "direction": "Москва 101000",
+    }
+
     async def _seed() -> None:
         async with session_factory() as session:
             session.add(
@@ -410,12 +419,14 @@ def test_invoice_rpo_group_with_ems_goes_to_ems_column(
                     mail_kind="Отправление EMS",
                     category="Заказное",
                     weight_g=501_000,
+                    destination_index=route["destination_index"],
+                    delivery_method=route["delivery_method"],
                 )
             )
             await session.commit()
 
     asyncio.run(_seed())
-    group = client.post("/api/containers/rpo-group")
+    group = client.post("/api/containers/rpo-group", json=route)
     assert group.status_code == 200, group.text
     added = client.post(
         f"/api/containers/{group.json()['id']}/items",
@@ -523,7 +534,7 @@ def test_invoice_grid_fits_print_page() -> None:
     columns = outgoing_invoice_columns(
         [InvoiceContainerData("ящик", "заказная", ["Без отметки"], 4_000, False)], []
     )
-    html = render_invoice_html(columns=columns)
+    html = render_invoice_html(columns=columns, trip_destination="108970 Тестовый пункт")
     assert "table-layout: fixed" in html
     assert "overflow-wrap: anywhere" in html
     for title in (*INVOICE_GRID_TITLES, "Всего ёмкостей", "Всего РПО, пересылаемых открыто"):

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.db import get_session
 from app.main import app
+from app.routers.dispatch_plan import demo_index
 from app.models import Shipment
 
 
@@ -30,6 +31,7 @@ def test_sc001_found_shipment_returns_registration_fields():
     assert response.json() == {
         **{field: getattr(shipment, field) for field in Shipment.__table__.columns.keys()},
         # BR-004: флаг негабарита — вычисляется на бэкенде (19 г << 500 кг)
+        "destination_index": demo_index(shipment.barcode),
         "oversize": False,
         "status": "найдено",
     }

@@ -18,6 +18,7 @@ from app.reference import PHYSICAL_MAX_WEIGHT_G
 from app.rendering import WATERMARK_TEXT
 
 FULL_DETAILS = {
+    "destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000",
     "content_kind": "С рег. отправлениями",
     "tara_model": "П-II-01",
     "tara_number": "00417731",
@@ -42,6 +43,7 @@ def seed_shipment(session_factory, barcode: str, weight_g: int) -> None:
                     mail_kind="Посылка",
                     category="Заказное",
                     weight_g=weight_g,
+                    destination_index="101000", delivery_method="Наземный",
                 )
             )
             await session.commit()
@@ -248,6 +250,7 @@ def test_rpo_group_created_without_limit_and_reused(client: TestClient) -> None:
     assert second.json()["id"] == body["id"]  # переиспользована, дубля нет
 
     # После закрытия группы новая операция создаёт следующую группу
+    assert client.put(f"/api/containers/{body['id']}/details", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).status_code == 200
     assert client.post(f"/api/containers/{body['id']}/close").status_code == 200
     third = client.post("/api/containers/rpo-group")
     assert third.json()["id"] != body["id"]
@@ -256,7 +259,7 @@ def test_rpo_group_created_without_limit_and_reused(client: TestClient) -> None:
 def test_oversize_fits_rpo_group_but_not_box(client: TestClient, session_factory) -> None:
     """Сценарий: Негабаритное отправление — в группу РПО принимается без лимита (BR-004)."""
     seed_shipment(session_factory, "IN261116000001", PHYSICAL_MAX_WEIGHT_G + 7_000)
-    group = client.post("/api/containers/rpo-group").json()
+    group = client.post("/api/containers/rpo-group", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).json()
 
     res = client.post(
         f"/api/containers/{group['id']}/items",
@@ -276,7 +279,7 @@ def test_f16_lists_group_items_with_watermark_on_reprint(
     Первичная печать POST — без водяного знака, повторная GET — с ним (BR-016).
     """
     seed_shipment(session_factory, "IN261116000001", PHYSICAL_MAX_WEIGHT_G + 1_000)
-    group = client.post("/api/containers/rpo-group").json()
+    group = client.post("/api/containers/rpo-group", json={"destination_index": "101000", "delivery_method": "Наземный", "direction": "Москва 101000"}).json()
     client.post(
         f"/api/containers/{group['id']}/items",
         json={"shipment_barcode": "IN261116000001", "weight_g": PHYSICAL_MAX_WEIGHT_G + 1_000},
@@ -552,6 +555,7 @@ def test_details_tara_model_change_confirmed_clears_items(client: TestClient) ->
     body = client.get(f"/api/containers/{container_id}").json()
     assert body["tara_model"] == "П-II-02"
     assert body["items"] == []
+    assert body["category"] is None
 
 
 def test_details_other_fields_keep_items_without_confirmation(client: TestClient) -> None:

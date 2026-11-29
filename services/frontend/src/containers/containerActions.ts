@@ -1,3 +1,4 @@
+import type { DispatchChoice } from "./DispatchFields";
 import { api } from "../shared/api/client";
 import { extractDetail } from "../shared/api/extractDetail";
 import { t } from "../shared/i18n";
@@ -11,7 +12,7 @@ import { parseWeightLimitG } from "./parseWeightLimit";
 
 /** Загрузить список ёмкостей в store; при ошибке — предупреждение в панели. */
 export async function loadContainers(): Promise<void> {
-  const { data, error } = await api.GET("/api/containers");
+  const { data, error } = await api.GET("/api/containers").catch((error: unknown) => ({ data: undefined, error }));
   const { setContainers, setContainerWarning } = useAppStore.getState();
   if (error === undefined && data) {
     setContainers(data.containers);
@@ -29,7 +30,7 @@ export interface NewContainer {
   /** По виду вложения бэкенд определяет категорию автоматически (BR-024). */
   content_kind: string;
   /** Направление — выбор оператора из плана (BR-002); пустая строка = не указано */
-  direction?: string;
+  route?: DispatchChoice;
   tara_model?: string;
   /** Лимит массы как введён оператором; пустая строка = справочный лимит
    * по виду тары подставит бэкенд (BR-003, см. kindLimits.ts) */
@@ -59,7 +60,7 @@ export async function createContainer(input: NewContainer): Promise<boolean> {
       content_kind: input.content_kind,
       // Масса тары вводится в реквизитах (change #10); новая ёмкость пустая — тара по умолчанию 0
       tara_weight_g: 0,
-      ...(input.direction ? { direction: input.direction } : {}),
+      ...input.route,
       ...(input.tara_model ? { tara_model: input.tara_model } : {}),
       ...(limit.value != null ? { max_weight_g: limit.value } : {}),
     },
@@ -161,6 +162,7 @@ export async function closeContainer(containerId: number): Promise<void> {
 }
 
 export interface ContainerDetailsInput {
+  route?: DispatchChoice;
   content_kind: string | null;
   /** undefined — оператор не менял категорию; null — пересчитать по BR-024. */
   category?: string | null;
@@ -189,6 +191,7 @@ export async function saveContainerDetails(
   const { error } = await api.PUT("/api/containers/{container_id}/details", {
     params: { path: { container_id: containerId } },
     body: {
+      ...input.route,
       content_kind: input.content_kind,
       ...(input.category !== undefined ? { category: input.category } : {}),
       container_kind: input.container_kind,
@@ -213,19 +216,21 @@ export async function saveContainerDetails(
  * Отправление фиксируется в момент старта (RS-014): скан следующего ШИ, пока
  * создаётся группа, не подменяет вложение (регрессия ревью PR #19).
  */
-export async function sendToRpoGroup(): Promise<void> {
-  const { shipment, setContainerWarning } = useAppStore.getState();
-  if (!shipment) return;
+export async function sendToRpoGroup(route: DispatchChoice, shipment = useAppStore.getState().shipment): Promise<boolean> {
+  const { setContainerWarning } = useAppStore.getState();
+  if (!shipment) return false;
 
-  const { data, error } = await api.POST("/api/containers/rpo-group");
+  const { data, error } = await api.POST("/api/containers/rpo-group", {
+    body: { ...route, confirm_clear_items: false },
+  });
   if (error !== undefined || !data) {
     setContainerWarning({
       message: extractDetail(error),
       containerId: -1,
       itemWeightG: shipment.weight_g,
     });
-    return;
+    return false;
   }
   // Вложение — тот же контракт, что и для физических ёмкостей; лимита у группы нет (BR-003)
-  await addItemToContainer(data.id, shipment);
+  return addItemToContainer(data.id, shipment);
 }

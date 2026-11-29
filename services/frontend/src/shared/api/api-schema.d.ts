@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/dispatch-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Plan */
+        get: operations["list_plan_api_dispatch_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch-plan/indices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Destination Indices */
+        get: operations["destination_indices_api_dispatch_plan_indices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shipments/{barcode}": {
         parameters: {
             query?: never;
@@ -72,7 +106,7 @@ export interface paths {
          * Ensure Rpo Group
          * @description Виртуальная группа РПО для негабарита (BR-004, SC-010).
          *
-         *     RS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.
+         *     RS-012: одна открытая группа на направление, включая черновик без направления.
          *     Гонку параллельных запросов ловит partial unique index в БД. Руководство
          *     СИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»
          *     ставится системой.
@@ -320,6 +354,12 @@ export interface components {
          *     проверяется на закрытии, не здесь (оператор наполняет реквизиты постепенно).
          */
         ContainerDetailsIn: {
+            /** Destination Index */
+            destination_index?: string | null;
+            /** Delivery Method */
+            delivery_method?: string | null;
+            /** Direction */
+            direction?: string | null;
             /** Content Kind */
             content_kind?: string | null;
             /** Category */
@@ -346,6 +386,10 @@ export interface components {
             category?: string | null;
             /** Container Kind */
             container_kind: string;
+            /** Destination Index */
+            destination_index?: string | null;
+            /** Delivery Method */
+            delivery_method?: string | null;
             /** Direction */
             direction?: string | null;
             /** Content Kind */
@@ -377,6 +421,10 @@ export interface components {
             id: number;
             /** Barcode */
             barcode?: string | null;
+            /** Destination Index */
+            destination_index?: string | null;
+            /** Delivery Method */
+            delivery_method?: string | null;
             /** Direction */
             direction?: string | null;
             /** Category */
@@ -419,6 +467,19 @@ export interface components {
             total: number;
             /** Containers */
             containers: components["schemas"]["ContainerOut"][];
+        };
+        /** DispatchPlanOut */
+        DispatchPlanOut: {
+            /** Index Start */
+            index_start: string;
+            /** Index End */
+            index_end: string;
+            /** Method */
+            method: string;
+            /** Direction */
+            direction: string;
+            /** Synthetic */
+            synthetic: boolean;
         };
         /** DocumentItemOut */
         DocumentItemOut: {
@@ -464,6 +525,8 @@ export interface components {
         ShipmentOut: {
             /** Barcode */
             barcode: string;
+            /** Destination Index */
+            destination_index?: string | null;
             /** Mail Kind */
             mail_kind: string;
             /** Weight G */
@@ -506,6 +569,58 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_plan_api_dispatch_plan_get: {
+        parameters: {
+            query?: {
+                index?: string | null;
+                method?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchPlanOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    destination_indices_api_dispatch_plan_indices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
     get_shipment_api_shipments__barcode__get: {
         parameters: {
             query?: never;
@@ -628,7 +743,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContainerDetailsIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -637,6 +756,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContainerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

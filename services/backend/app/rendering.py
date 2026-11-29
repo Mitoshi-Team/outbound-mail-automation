@@ -255,9 +255,10 @@ def render_f16_html(
 def render_invoice_html(
     *,
     columns: Sequence[InvoiceColumn],
+    trip_destination: str,
     reprint: bool = False,
 ) -> str:
-    """Накладная ф.23а по официальному макету (reference/Накладные.txt, поля 9–20).
+    """Накладная ф.23а по официальному макету (reference/Накладные.txt, поля 7–20).
 
     Ровно 12 граф: 10 граф количеств по BR-022 + итоговые «Всего ёмкостей» и
     «Всего РПО, пересылаемых открыто». Каждая графа — количество и вес (кг с
@@ -282,6 +283,7 @@ def render_invoice_html(
     title = f"{INVOICE_TITLE} {time.strftime('%d.%m.%Y')}"
     body = f"""
     <h1>{escape(INVOICE_TITLE)}</h1>
+    <p><strong>В адрес</strong> {escape(trip_destination)}</p>
     <p class="subtitle">{escape(generated)} · {escape(FORMATION_PLACE)} · {escape(SYNTHETIC_NOTICE)}</p>
     <table class="invoice-grid">
       <tr>
@@ -293,5 +295,5 @@ def render_invoice_html(
       <tr>{count_cells}</tr>
       <tr>{weight_cells}</tr>
     </table>
-"""
+    """
     return _page(title, body, watermark=reprint)

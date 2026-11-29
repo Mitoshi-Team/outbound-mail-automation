@@ -28,6 +28,8 @@ services:
       # Демо-стенд: маленький датасет (10 строк) вместо полного тестового —
       # свежий volume БД всегда заполняется демо-данными (issue #12)
       TEST_DB_CSV: /data/demo-db.csv
+      TRIP_DESTINATION_INDEX: "${TRIP_DESTINATION_INDEX:-108970}"
+      TRIP_DESTINATION_NAME: "${TRIP_DESTINATION_NAME:-Демонстрационный сортировочный центр}"
     volumes:
       - ./reference/demo-db-outgoing-shipments.csv:/data/demo-db.csv:ro
     ports:

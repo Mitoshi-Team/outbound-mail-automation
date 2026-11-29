@@ -20,6 +20,7 @@ from app.reference import (
     derive_container_category,
     is_oversize_weight_g,
 )
+from app.routers.dispatch_plan import NO_ROUTE, check_direction, demo_index
 from app.schemas import ContainerDetailsIn, ContainerItemOut, ContainerOut, ContainersListOut
 
 router = APIRouter(prefix="/api/containers", tags=["2. Формирование ёмкостей"])
@@ -46,7 +47,9 @@ class ContainerIn(BaseModel):
     category: str | None = None
     container_kind: str  # мешок / ящик / коробка / контейнер / паллета...
     # Направление — выбор оператора из плана направлений (BR-002, BR-018)
-    direction: str | None = None
+    destination_index: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+    delivery_method: str | None = Field(default=None, max_length=50)
+    direction: str | None = Field(default=None, max_length=255)
     # Вид вложения определяет алгоритм категории; у legacy-записей может быть NULL
     content_kind: str | None = None
     tara_model: str | None = None
@@ -113,6 +116,8 @@ def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
         id=c.id,
         barcode=c.barcode,
         direction=c.direction,
+        destination_index=c.destination_index,
+        delivery_method=c.delivery_method,
         category=c.category,
         container_kind=c.container_kind,
         content_kind=c.content_kind,
@@ -149,7 +154,7 @@ async def create_container(
 ) -> ContainerOut:
     if payload.container_kind == RPO_GROUP_KIND:
         # BR-004 + RS-012: группа РПО виртуальная, создаётся только через
-        # /rpo-group — иначе обходной путь ломал бы инвариант одной открытой группы
+        # /rpo-group — иначе обходной путь ломал бы инвариант одной открытой группы на направление
         raise HTTPException(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
@@ -169,8 +174,10 @@ async def create_container(
     _validate_content_kind(content_kind)
     data = payload.model_dump()
     data["container_kind"] = container_kind
-    for str_field in ("direction", "content_kind", "tara_model", "tara_number", "seal_number"):
+    for str_field in ("direction", "delivery_method", "content_kind", "tara_model", "tara_number", "seal_number"):
         data[str_field] = _clean_str(data[str_field])
+    if data["direction"]:
+        await check_direction(session, payload.destination_index, payload.delivery_method, data["direction"])
     if data["max_weight_g"] is None:
         # Лимит не задан — подставляем справочный по виду тары (BR-003)
         reference_limit = KIND_MAX_WEIGHT_G.get(data["container_kind"])
@@ -210,17 +217,18 @@ async def create_container(
     return ContainerOut.model_validate(container, from_attributes=True)
 
 
-async def _open_rpo_group(session: AsyncSession) -> Container | None:
+async def _open_rpo_group(session: AsyncSession, direction: str | None) -> Container | None:
     """Открытая виртуальная группа РПО, если есть (BR-004)."""
     return await session.scalar(
         select(Container).where(
-            Container.container_kind == RPO_GROUP_KIND, Container.status == "open"
+            Container.container_kind == RPO_GROUP_KIND, Container.status == "open",
+            Container.direction == direction,
         )
     )
 
 
 def _rpo_reopen_conflict(open_group_id: int | None = None) -> HTTPException:
-    """Понятный отказ вместо нарушения uq_one_open_rpo_group при возврате."""
+    """Понятный отказ вместо нарушения uq_open_rpo_group_per_direction для открытой группы этого направления."""
     if open_group_id is None:
         detail = (
             "Не удалось переоткрыть прежнюю группу РПО из-за параллельного "
@@ -286,21 +294,29 @@ def _category_form_error(category: str, container_kind: str) -> HTTPException:
 
 
 @router.post("/rpo-group", response_model=ContainerOut)
-async def ensure_rpo_group(session: AsyncSession = Depends(get_session)) -> ContainerOut:
+async def ensure_rpo_group(
+    payload: ContainerDetailsIn | None = None, session: AsyncSession = Depends(get_session)
+) -> ContainerOut:
     """Виртуальная группа РПО для негабарита (BR-004, SC-010).
 
-    RS-012: открытая группа одна — повторный вызов возвращает её, дублей нет.
+    RS-012: одна открытая группа на направление, включая черновик без направления.
     Гонку параллельных запросов ловит partial unique index в БД. Руководство
     СИП п. 3.1.2.3: вид вложения «С рег. отправлениями», модель тары «Без тары»
     ставится системой.
     """
-    existing = await _open_rpo_group(session)
+    direction = _clean_str(payload.direction) if payload else None
+    index = payload.destination_index if payload else None
+    method = _clean_str(payload.delivery_method) if payload else None
+    if payload is not None:
+        await check_direction(session, index, method, direction)
+    existing = await _open_rpo_group(session, direction)
     if existing is not None:
         return await _container_with_items(existing, session)
 
     container = Container(
         category=RPO_GROUP_CATEGORY,
         container_kind=RPO_GROUP_KIND,
+        direction=direction, destination_index=index, delivery_method=method,
         content_kind="С рег. отправлениями",
         tara_model=RPO_GROUP_TARA_MODEL,
         max_weight_g=None,  # BR-003: группа РПО не ограничена
@@ -310,9 +326,9 @@ async def ensure_rpo_group(session: AsyncSession = Depends(get_session)) -> Cont
         await session.flush()  # PK нужен для детерминированного ШИ ёмкости (BR-007)
     except IntegrityError:
         # Проиграли гонку параллельному созданию — инвариант одной открытой
-        # группы на уровне БД; переиспользуем победителя (RS-012)
+        # группы на направление на уровне БД; переиспользуем победителя (RS-012)
         await session.rollback()
-        existing = await _open_rpo_group(session)
+        existing = await _open_rpo_group(session, direction)
         if existing is None:
             raise HTTPException(
                 status_code=409,
@@ -360,17 +376,40 @@ async def update_container_details(
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
-    if payload.container_kind == RPO_GROUP_KIND:
+    requested_kind = _clean_str(payload.container_kind)
+    if container.container_kind == RPO_GROUP_KIND and requested_kind not in (None, RPO_GROUP_KIND):
+        raise HTTPException(status_code=409, detail="Вид группы РПО изменить нельзя")
+    if requested_kind == RPO_GROUP_KIND and container.container_kind != RPO_GROUP_KIND:
         # RS-012: смена вида — обходной путь создания второй группы; блокируем
         raise HTTPException(
             status_code=409,
             detail="Группа РПО создаётся автоматически: POST /api/containers/rpo-group (BR-004)",
         )
+    group = container.container_kind == RPO_GROUP_KIND
+    route_fields = {"direction", "destination_index", "delivery_method"}
+    if route_fields & payload.model_fields_set:
+        index = payload.destination_index if "destination_index" in payload.model_fields_set else container.destination_index
+        method = _clean_str(payload.delivery_method) if "delivery_method" in payload.model_fields_set else container.delivery_method
+        direction = _clean_str(payload.direction)
+        if direction:
+            await check_direction(session, index, method, direction)
+        if group and direction != container.direction:
+            existing_group = await _open_rpo_group(session, direction)
+            if existing_group:
+                raise HTTPException(
+                    status_code=409, detail=f"Для этого направления уже открыта группа РПО №{existing_group.id}"
+                )
+            shipments = await _shipments_for_items(await _container_items(container_id, session), session)
+            for shipment in shipments:
+                await _check_rpo_shipment_route(session, shipment, direction)
+        if direction != container.direction:
+            container.label_printed = False
+        container.destination_index, container.delivery_method, container.direction = index, method, direction
     content_kind = _clean_str(payload.content_kind)
     _validate_content_kind(content_kind)
 
     updates = payload.model_dump(exclude_unset=True)
-    sent_kind = _clean_str(payload.container_kind)
+    sent_kind = requested_kind
     new_kind = sent_kind or container.container_kind
     kind_changed = sent_kind is not None and sent_kind != container.container_kind
     sent_tara_model = _clean_str(payload.tara_model)
@@ -428,6 +467,9 @@ async def update_container_details(
     # не останется — оператор раскладывает их заново (issue #23)
     effective_items = [] if clears_items else items
     shipments = await _shipments_for_items(effective_items, session)
+    if group:
+        for shipment in shipments:
+            await _check_rpo_shipment_route(session, shipment, container.direction)
     rejection = composition_rejection(
         content_kind=effective_content,
         container_kind=new_kind,
@@ -453,7 +495,7 @@ async def update_container_details(
         if not category_form_allowed(category, new_kind):
             raise _category_form_error(category, new_kind)
         new_category = category
-    elif category_sent or content_changed or kind_changed:
+    elif category_sent or content_changed or kind_changed or clears_items:
         new_category = derive_container_category(effective_content, new_kind, shipments)
         if new_category is None and (
             effective_items or effective_content not in (None, "С рег. отправлениями")
@@ -489,9 +531,24 @@ async def update_container_details(
         # Состав изменился — ярлык, если печатался, требует повторной печати
         container.label_printed = False
     container.weight_g = new_weight
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        if group and route_fields & payload.model_fields_set:
+            raise HTTPException(
+                status_code=409, detail="Не удалось сохранить направление группы РПО. Повторите запрос."
+            ) from None
+        raise
     await session.refresh(container)
     return await _container_with_items(container, session)
+
+
+async def _check_rpo_shipment_route(session: AsyncSession, shipment: Shipment, direction: str | None) -> None:
+    await check_direction(
+        session, shipment.destination_index or demo_index(shipment.barcode),
+        shipment.delivery_method, direction,
+    )
 
 
 @router.post("/{container_id}/items")
@@ -531,6 +588,8 @@ async def add_item(
             status_code=404,
             detail=f"Отправление {barcode} не найдено — сначала зарегистрируйте и проверьте его",
         )
+    if container.container_kind == RPO_GROUP_KIND:
+        await _check_rpo_shipment_route(session, shipment, container.direction)
     items = await _container_items(container_id, session)
     current_shipments = await _shipments_for_items(items, session)
     rejection = attachment_rejection(
@@ -637,10 +696,11 @@ async def remove_item(
         and remaining_items
         and (rejection is not None or new_category is None)
     )
+    group_direction = container.direction
     if reopen_required and container.container_kind == RPO_GROUP_KIND:
         # Нельзя переоткрыть прежнюю группу, пока существует новая открытая:
-        # иначе частичный уникальный индекс uq_one_open_rpo_group вернёт 500.
-        open_group = await _open_rpo_group(session)
+        # иначе частичный уникальный индекс uq_open_rpo_group_per_direction вернёт 500.
+        open_group = await _open_rpo_group(session, group_direction)
         if open_group is not None and open_group.id != container_id:
             raise _rpo_reopen_conflict(open_group.id)
 
@@ -663,7 +723,7 @@ async def remove_item(
         # Откатываем весь возврат и объясняем оператору следующий шаг, не 500.
         await session.rollback()
         if reopen_required and is_rpo_group:
-            open_group = await _open_rpo_group(session)
+            open_group = await _open_rpo_group(session, group_direction)
             raise _rpo_reopen_conflict(
                 open_group.id if open_group is not None else None
             ) from None
@@ -687,6 +747,8 @@ async def close_container(container_id: int, session: AsyncSession = Depends(get
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
 
     missing = missing_requisites(container)
+    if not container.direction:
+        missing.append(NO_ROUTE)
     if missing:
         raise HTTPException(
             status_code=409,
@@ -696,8 +758,12 @@ async def close_container(container_id: int, session: AsyncSession = Depends(get
             ),
         )
 
+    await check_direction(session, container.destination_index, container.delivery_method, container.direction)
     items = await _container_items(container_id, session)
     shipments = await _shipments_for_items(items, session)
+    if container.container_kind == RPO_GROUP_KIND:
+        for shipment in shipments:
+            await _check_rpo_shipment_route(session, shipment, container.direction)
     rejection = composition_rejection(
         content_kind=container.content_kind,
         container_kind=container.container_kind,

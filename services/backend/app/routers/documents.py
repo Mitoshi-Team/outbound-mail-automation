@@ -4,8 +4,8 @@
 iframe и печатает средствами браузера (PDF). Первичная печать ярлыка — POST
 (фиксирует «ярлык напечатан»), повторная — GET того же шаблона с водяным
 знаком «копия · повторная печать» (BR-016, правка формулировки). Накладная
-ф.23а — только количества (BR-010), графы по официальному макету (BR-022),
-вес — кг с тремя знаками (BR-026).
+ф.23а содержит сводные количества по официальному макету (BR-010, BR-022),
+вес — кг с тремя знаками (BR-026) и пункт назначения рейса (change #24).
 
 Вес брутто ярлыка — общая масса ёмкости weight_g: тара + вложения (BR-015,
 масса тары вводится оператором в реквизитах ёмкости, change #10).
@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import get_session
 from app.marks import container_marks
 from app.models import Container, ContainerItem, Shipment
@@ -32,6 +33,8 @@ from app.rendering import (
     render_invoice_html,
     render_label_html,
 )
+from app.routers.containers import _get_container_locked
+from app.routers.dispatch_plan import check_direction
 from app.schemas import DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
@@ -165,10 +168,10 @@ def outgoing_invoice_columns(
 
 
 async def _load_label_context(
-    container_id: int, session: AsyncSession
+    container_id: int, session: AsyncSession, *, lock: bool = False
 ) -> tuple[Container, list[str]]:
     """Ёмкость + виды вложенных отправлений; 404 — ёмкость не найдена."""
-    container = await session.get(Container, container_id)
+    container = await _get_container_locked(container_id, session) if lock else await session.get(Container, container_id)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
     items = (
@@ -220,8 +223,10 @@ async def print_label(
     container_id: int, session: AsyncSession = Depends(get_session)
 ) -> HTMLResponse:
     """Первичная печать ярлыка ёмкости (спека documents, «Первичная печать ярлыка»)."""
-    container, shipment_kinds = await _load_label_context(container_id, session)
+    await _load_label_context(container_id, session)
     await _after_container_loaded(container_id)
+    container, shipment_kinds = await _load_label_context(container_id, session, lock=True)
+    await session.refresh(container)
     if container.container_kind == RPO_GROUP_KIND:
         # BR-004: на группу РПО печатается ф.16, ярлыка у неё нет
         raise HTTPException(
@@ -299,6 +304,7 @@ async def _load_f16_context(
             status_code=409,
             detail="Ф.16 формируется на группу РПО (BR-004) — для ёмкости печатается ярлык",
         )
+    await check_direction(session, container.destination_index, container.delivery_method, container.direction)
     items = (
         (
             await session.execute(
@@ -355,7 +361,7 @@ async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_ses
 
 @router.get("/outgoing-invoice", response_class=HTMLResponse)
 async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTMLResponse:
-    """Накладная ф.23а на сформированную почту — только количества (BR-010/029)."""
+    """Накладная ф.23а на сформированную почту с адресатом рейса и сводными количествами (BR-010/029)."""
     # BR-029: физическая ёмкость сформирована, когда напечатан её ярлык;
     # открытие и сброс ярлыка после возврата исключают её из накладной. Группы
     # РПО не имеют ярлыков и учитываются всегда, включая открытые.
@@ -426,4 +432,8 @@ async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTML
             )
 
     columns = outgoing_invoice_columns(invoice_containers, open_shipments)
-    return HTMLResponse(render_invoice_html(columns=columns))
+    settings = get_settings()
+    return HTMLResponse(render_invoice_html(
+        columns=columns,
+        trip_destination=f"{settings.trip_destination_index} {settings.trip_destination_name}",
+    ))

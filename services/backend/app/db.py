@@ -31,6 +31,9 @@ class SchemaMigrationResult:
 # без интерполяции пользовательского ввода (RSec-004).
 _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "barcode", "VARCHAR(16)"),
+    ("containers", "destination_index", "VARCHAR(6)"),
+    ("containers", "delivery_method", "VARCHAR(50)"),
+    ("shipments", "destination_index", "VARCHAR(6)"),
     ("containers", "direction", "VARCHAR(255)"),
     ("containers", "label_printed", "BOOLEAN NOT NULL DEFAULT FALSE"),
     # Реквизиты ёмкости change #10 (спека containers, «Реквизиты ёмкости»)
@@ -45,6 +48,7 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
     """Идемпотентная миграция: новые колонки, бэкфилл ШИ, разбор дублей групп
     РПО и уникальный индекс инварианта (RS-012)."""
     from app.routers.containers import generate_container_barcode
+    from app.routers.dispatch_plan import demo_index
 
     result = SchemaMigrationResult()
     async with target_engine.begin() as conn:
@@ -66,6 +70,18 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
                 await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
                 result.added_columns.append(f"{table}.{column}")
 
+        if "shipments" in existing:
+            barcodes = (await conn.execute(text(
+                "SELECT barcode FROM shipments WHERE destination_index IS NULL"
+            ))).scalars().all()
+            if barcodes:
+                await conn.execute(text(
+                    "UPDATE shipments SET destination_index = :destination "
+                    "WHERE barcode = :barcode AND destination_index IS NULL"
+                ), [{"barcode": barcode, "destination": demo_index(barcode)} for barcode in barcodes])
+
+        # Прежнее направление ёмкости не определяет исходный индекс и способ
+        # однозначно. Эти поля остаются NULL до подтверждения маршрута оператором.
         # Бэкфилл ШИ существующих ёмкостей: у строк до миграции barcode IS NULL —
         # их ярлык печатался бы с «—» вместо ШИ (замечание ревью PR #15). ШИ
         # детерминирован по PK, поэтому бэкфилл идемпотентен (RS-012): повторный
@@ -137,22 +153,18 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
 
             containers_columns = existing.get("containers", set())
             if {"container_kind", "status"} <= containers_columns and "container_items" in all_tables:
-                # RS-012 (ревью PR #19): индекс инварианта «открытая группа РПО
-                # одна» нельзя построить, пока в старой БД есть дубли — попытка
-                # валила всю миграцию (колонки откатывались), а /health молчал.
-                # Дубли разбираем ДО создания индекса без потери данных:
-                # вложения дублей переносятся в старшую группу, вес пересчитывается,
-                # опустевшие дубли удаляются.
-                duplicate_rows = (
-                    await conn.execute(
-                        text(
-                            "SELECT id FROM containers "
-                            "WHERE container_kind = 'группа РПО' AND status = 'open' "
-                            "ORDER BY id"
-                        )
-                    )
-                ).scalars().all()
-                if len(duplicate_rows) > 1:
+                # Старый индекс разрешал лишь одну открытую группу на все маршруты.
+                await conn.execute(text("DROP INDEX IF EXISTS uq_one_open_rpo_group"))
+                open_rows = (await conn.execute(text(
+                    "SELECT id, COALESCE(direction, '') FROM containers "
+                    "WHERE container_kind = 'группа РПО' AND status = 'open' ORDER BY id"
+                ))).all()
+                groups: dict[str, list[int]] = {}
+                for group_id, direction in open_rows:
+                    groups.setdefault(direction, []).append(group_id)
+                for duplicate_rows in groups.values():
+                    if len(duplicate_rows) < 2:
+                        continue
                     keeper_id, *extra_ids = duplicate_rows
                     placeholders = ", ".join(f":id{i}" for i in range(len(extra_ids)))
                     params = {f"id{i}": value for i, value in enumerate(extra_ids)}
@@ -176,12 +188,12 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
                         ),
                         {"keeper": keeper_id},
                     )
-                    result.merged_rpo_duplicates = len(extra_ids)
+                    result.merged_rpo_duplicates += len(extra_ids)
 
                 await conn.execute(
                     text(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_open_rpo_group "
-                        "ON containers (container_kind) "
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_rpo_group_per_direction "
+                        "ON containers ((COALESCE(direction, ''))) "
                         "WHERE container_kind = 'группа РПО' AND status = 'open'"
                     )
                 )

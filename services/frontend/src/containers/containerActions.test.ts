@@ -24,6 +24,7 @@ import {
 // молча создавать ёмкость без лимита; мусорный ввод — ошибка до запроса.
 // Спека: openspec/specs/containers, «Реквизиты ёмкости» (вес/лимит).
 
+const getMock = vi.mocked(api.GET);
 const postMock = vi.mocked(api.POST);
 const putMock = vi.mocked(api.PUT);
 const deleteMock = vi.mocked(api.DELETE);
@@ -173,35 +174,70 @@ describe("saveContainerDetails — реквизиты ёмкости (change #10
   });
 });
 
-describe("sendToRpoGroup — негабарит в виртуальную группу (BR-004, SC-010)", () => {
-  it("переиспользует открытую группу и вкладывает отправление (RS-012)", async () => {
-    postMock
-      .mockResolvedValueOnce({
-        data: { id: 5, container_kind: "группа РПО", items: [] },
-        error: undefined,
-      } as never)
-      .mockResolvedValueOnce({ data: {}, error: undefined } as never);
-    useAppStore.getState().setShipment({
-      barcode: "IN261116000001",
-      mail_kind: "Посылка",
-      weight_g: 503_000,
-      short_name: null,
-      category: null,
-      delivery_method: null,
-      origin_flag: null,
-      oversize: true,
-      status: "найдено",
-    });
+const rpoRoute = { destination_index: "101000", delivery_method: "Наземный", direction: "Москва 101000" };
 
-    await sendToRpoGroup();
+describe("sendToRpoGroup — негабарит в виртуальную группу (BR-004, SC-010)", () => {
+  const shipment = {
+    barcode: "IN261116000001",
+    mail_kind: "Посылка",
+    weight_g: 503_000,
+    short_name: null,
+    category: null,
+    delivery_method: null,
+    origin_flag: null,
+    oversize: true,
+    status: "найдено",
+  };
+
+  function mockOpenGroup() {
+    postMock.mockResolvedValueOnce({ data: { id: 5 }, error: undefined } as never);
+    useAppStore.getState().setShipment(shipment);
+  }
+
+  it("Scenario: Группы РПО разделяются по направлению — успешно вкладывает отправление", async () => {
+    mockOpenGroup();
+    postMock.mockResolvedValueOnce({ data: {}, error: undefined } as never);
+
+    expect(await sendToRpoGroup(rpoRoute)).toBe(true);
+    expect(useAppStore.getState().containerWarning).toBeNull();
 
     const posts = postMock.mock.calls as unknown as [string, unknown][];
-    expect(posts[0][0]).toBe("/api/containers/rpo-group");
+    expect(posts[0]).toEqual([
+      "/api/containers/rpo-group",
+      { body: { ...rpoRoute, confirm_clear_items: false } },
+    ]);
     expect(posts[1][0]).toBe("/api/containers/{container_id}/items");
   });
 
+  it("Scenario: Группы РПО разделяются по направлению — возвращает отказ вложения", async () => {
+    mockOpenGroup();
+    postMock.mockResolvedValueOnce({ error: { detail: "Отправление имеет другое направление" } } as never);
+
+    expect(await sendToRpoGroup(rpoRoute)).toBe(false);
+    expect(useAppStore.getState().containerWarning?.message).toBe("Отправление имеет другое направление");
+    expect(useAppStore.getState().attachSuccess).toBeNull();
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["ответ API с ошибкой", "обрыв соединения"])(
+    "Scenario: Список ёмкостей недоступен после вложения в группу — %s",
+    async (failure) => {
+      mockOpenGroup();
+      postMock.mockResolvedValueOnce({ data: {}, error: undefined } as never);
+      if (failure === "ответ API с ошибкой") {
+        getMock.mockResolvedValueOnce({ error: { detail: "Сервис недоступен" } } as never);
+      } else {
+        getMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      }
+
+      expect(await sendToRpoGroup(rpoRoute)).toBe(true);
+      expect(useAppStore.getState().containerWarning?.message).toContain("Не удалось получить ёмкости");
+      expect(useAppStore.getState().attachSuccess).toEqual({ barcode: shipment.barcode, containerId: 5 });
+    },
+  );
+
   it("без проверенного отправления — ничего не отправляется", async () => {
-    await sendToRpoGroup();
+    await sendToRpoGroup(rpoRoute);
     expect(postMock).not.toHaveBeenCalled();
   });
 
@@ -229,7 +265,7 @@ describe("sendToRpoGroup — негабарит в виртуальную гру
     };
     useAppStore.getState().setShipment(original);
 
-    const pending = sendToRpoGroup();
+    const pending = sendToRpoGroup(rpoRoute);
     useAppStore.getState().setShipment({
       ...original,
       barcode: "IN261116000002",

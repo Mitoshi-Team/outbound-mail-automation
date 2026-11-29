@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // API-клиент замокан: сеть в unit-тестах не используется (RT-009)
 vi.mock("../shared/api/client", () => ({
   api: {
-    GET: vi.fn().mockResolvedValue({ data: { containers: [], total: 0 } }),
+    GET: vi.fn().mockImplementation(async (path: string) => ({
+      data: path.startsWith("/api/dispatch-plan") ? [] : { containers: [], total: 0 },
+    })),
     POST: vi.fn().mockResolvedValue({}),
     PUT: vi.fn().mockResolvedValue({}),
   },
@@ -50,6 +52,14 @@ function setSelectValue(select: HTMLSelectElement, value: string): void {
   select.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function findSelect(host: HTMLElement, label: string): HTMLSelectElement {
+  const select = [...host.querySelectorAll("label")]
+    .find((element) => element.firstChild?.textContent === label)
+    ?.querySelector("select");
+  if (!select) throw new Error(`Список «${label}» не найден`);
+  return select;
+}
+
 function findButton(host: HTMLElement, label: string): HTMLButtonElement {
   const button = [...host.querySelectorAll("button")].find(
     (candidate) => candidate.textContent === label,
@@ -68,13 +78,13 @@ describe("ContainerDetailsModal — подтверждение смены пар
   let host: HTMLDivElement;
   let root: Root;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     useAppStore.getState().reset();
     vi.clearAllMocks();
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
-    act(() => {
+    await act(async () => {
       root.render(
         <ContainerDetailsModal
           container={containerFixture()}
@@ -92,7 +102,7 @@ describe("ContainerDetailsModal — подтверждение смены пар
 
   it("первый submit показывает предупреждение без запроса; «Отменить» не меняет ёмкость", async () => {
     const form = host.querySelector("form");
-    const contentKind = host.querySelectorAll("select")[0] as HTMLSelectElement;
+    const contentKind = findSelect(host, "Вид вложения");
     if (!form) throw new Error("Форма реквизитов не найдена");
 
     await act(async () => setSelectValue(contentKind, "С ТМЦ"));
@@ -112,7 +122,7 @@ describe("ContainerDetailsModal — подтверждение смены пар
 
   it("Enter при предупреждении не подтверждает очистку — только явная «Сменить»", async () => {
     const form = host.querySelector("form");
-    const contentKind = host.querySelectorAll("select")[0] as HTMLSelectElement;
+    const contentKind = findSelect(host, "Вид вложения");
     if (!form) throw new Error("Форма реквизитов не найдена");
 
     await act(async () => setSelectValue(contentKind, "С ТМЦ"));

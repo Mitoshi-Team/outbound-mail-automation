@@ -7,6 +7,7 @@ class ShipmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     barcode: str
+    destination_index: str | None = None
     mail_kind: str
     weight_g: int
     short_name: str | None = None
@@ -16,6 +17,16 @@ class ShipmentOut(BaseModel):
     # BR-004: негабарит — тяжелее лимита любой физической тары (спека containers)
     oversize: bool = False
     status: str
+
+
+class DispatchPlanOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    index_start: str
+    index_end: str
+    method: str
+    direction: str
+    synthetic: bool
 
 
 class ShipmentListOut(BaseModel):
@@ -31,6 +42,8 @@ class ContainerItemOut(BaseModel):
 class ContainerOut(BaseModel):
     id: int
     barcode: str | None = None
+    destination_index: str | None = None
+    delivery_method: str | None = None
     direction: str | None = None
     # NULL: регистрируемая ёмкость ещё пуста; BR-024 определит категорию по составу
     category: str | None = None
@@ -56,6 +69,9 @@ class ContainerDetailsIn(BaseModel):
     проверяется на закрытии, не здесь (оператор наполняет реквизиты постепенно).
     """
 
+    destination_index: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+    delivery_method: str | None = Field(default=None, max_length=50)
+    direction: str | None = Field(default=None, max_length=255)
     content_kind: str | None = None
     category: str | None = None
     container_kind: str | None = None
