@@ -228,6 +228,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={0}
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -257,6 +258,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={0}
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -281,6 +283,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={0}
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -309,6 +312,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={0}
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -337,6 +341,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={0}
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -363,6 +368,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={1}
         allDispatched={false}
         dispatchState={{ confirming: true, error: null, dispatchedAt: null }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -389,6 +395,7 @@ describe("Панель документов (рабочее место, SC-008)"
         candidatesCount={1}
         allDispatched
         dispatchState={{ confirming: false, error: null, dispatchedAt: "2026-11-30T10:00:00" }}
+        dispatching={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}

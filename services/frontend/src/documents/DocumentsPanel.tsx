@@ -40,6 +40,7 @@ type DocumentsViewProps = {
   candidatesCount: number;
   allDispatched: boolean;
   dispatchState: DispatchState;
+  dispatching: boolean;
   preview: Preview | null;
   printError: PrintError | null;
   onPrintLabel: (containerId: number, reprint: boolean) => void;
@@ -64,6 +65,7 @@ export function DocumentsView({
   candidatesCount,
   allDispatched,
   dispatchState,
+  dispatching,
   preview,
   printError,
   onPrintLabel,
@@ -97,7 +99,7 @@ export function DocumentsView({
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {allDispatched && <StatusChip status={t("documents.dispatched")} />}
           {candidatesCount > 0 && !allDispatched && !dispatchState.confirming && (
-            <Button type="button" onClick={onDispatch}>
+            <Button type="button" onClick={onDispatch} disabled={dispatching}>
               {t("documents.dispatch")}
             </Button>
           )}
@@ -110,14 +112,14 @@ export function DocumentsView({
       {dispatchState.confirming && (
         <WarningBanner tone="warning">
           <div>{t("documents.dispatchConfirmText")}</div>
-          <div className="ui-modal__footer">
-            <Button type="button" onClick={onDispatchConfirm}>
-              {t("documents.dispatchConfirm")}
-            </Button>
-            <Button type="button" variant="secondary" onClick={onDispatchCancel}>
-              {t("documents.dispatchCancel")}
-            </Button>
-          </div>
+            <div className="ui-modal__footer">
+              <Button type="button" onClick={onDispatchConfirm} disabled={dispatching}>
+                {t("documents.dispatchConfirm")}
+              </Button>
+              <Button type="button" variant="secondary" onClick={onDispatchCancel} disabled={dispatching}>
+                {t("documents.dispatchCancel")}
+              </Button>
+            </div>
         </WarningBanner>
       )}
 
@@ -265,7 +267,7 @@ export function DocumentsPanel() {
   // обновления списка (RS-020) — иначе кнопка появляется снова.
   const allDispatched =
     candidates.length > 0 &&
-    (candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED) || dispatchState.dispatchedAt !== null);
+    candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED);
 
   const printLabel = async (containerId: number, reprint: boolean) => {
     const result = reprint
@@ -325,22 +327,28 @@ export function DocumentsPanel() {
     else void printLabel(target.containerId, target.reprint);
   };
 
+  const [dispatching, setDispatching] = useState(false);
   const confirmDispatch = async () => {
-    const result = await dispatchShipments();
-    if (!result.ok) {
-      setDispatchState({ confirming: false, error: result.error, dispatchedAt: null });
-      return;
-    }
-    // RS-020: успех вывоза — по ответу POST. Ошибку обновления списка
-    // показывает store отдельным предупреждением, форму не воскрешаем.
-    setDispatchState({ confirming: false, error: null, dispatchedAt: result.dispatchedAt });
+    if (dispatching) return;
+    setDispatching(true);
     try {
-      await loadContainers();
-    } catch {
-      setDispatchState((s) => ({
-        ...s,
-        error: "Список не обновился автоматически — обновите страницу",
-      }));
+      const result = await dispatchShipments();
+      if (!result.ok) {
+        setDispatchState({ confirming: false, error: result.error, dispatchedAt: null });
+        return;
+      }
+      // RS-020: успех вывоза — по ответу POST. Ошибка обновления списка отдельна.
+      setDispatchState({ confirming: false, error: null, dispatchedAt: result.dispatchedAt });
+      try {
+        await loadContainers();
+      } catch {
+        setDispatchState((s) => ({
+          ...s,
+          error: "Вывоз подтверждён. Обновите страницу, если список не изменился.",
+        }));
+      }
+    } finally {
+      setDispatching(false);
     }
   };
 
@@ -351,6 +359,7 @@ export function DocumentsPanel() {
       candidatesCount={candidates.length}
       allDispatched={allDispatched}
       dispatchState={dispatchState}
+      dispatching={dispatching}
       preview={preview}
       printError={printError}
       onPrintLabel={(id, reprint) => void printLabel(id, reprint)}
