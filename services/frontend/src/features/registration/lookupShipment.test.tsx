@@ -21,6 +21,10 @@ const sampleShipment: Shipment = {
   short_name: "П/Ц",
   category: "С объявленной ценностью",
   delivery_method: "Наземный",
+  data_source: "Тестовая БД (демо)",
+  sendable: true,
+  sendability_reason: null,
+  available_from: null,
   origin_flag: "Возврат",
   oversize: false,
   status: "найдено",
@@ -54,6 +58,10 @@ describe("Экран регистрации отправления (SC-001)", ()
     const internationalShipment: Shipment = {
       ...sampleShipment,
       barcode: "RR123456785RU",
+      data_source: "Тестовая БД (демо)",
+      sendable: true,
+      sendability_reason: null,
+      available_from: null,
       origin_flag: "Досылка почты",
     };
     vi.mocked(api.GET).mockResolvedValueOnce({
@@ -142,7 +150,19 @@ describe("Экран регистрации отправления (SC-001)", ()
     expect(html).toContain("Письмо");
     expect(html).toContain("Возврат");
     expect(html).toContain("найдено");
+    expect(html).toContain("Тестовая БД (демо)");
+    expect(html).toContain("Подлежит отправке");
     expect(html).toContain("ui-status-chip");
+  });
+
+  it("Scenario: Принятое с неистёкшим сроком хранения — показывает причину и календарную дату", () => {
+    const html = renderToStaticMarkup(<ShipmentCard shipment={{
+      ...sampleShipment, sendable: false, sendability_reason: "Срок хранения ещё не истёк.",
+      available_from: "2026-12-30", origin_flag: "Приём",
+    }} />);
+    expect(html).toContain("Не подлежит отправке");
+    expect(html).toContain("Срок хранения ещё не истёк.");
+    expect(html).toContain("30.12.2026");
   });
 
   it("SC-001: WarningBanner отображает сообщение «Отправление не найдено» с role=alert", () => {

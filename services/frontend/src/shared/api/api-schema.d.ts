@@ -593,6 +593,14 @@ export interface components {
             oversize: boolean;
             /** Status */
             status: string;
+            /** Data Source */
+            data_source: string;
+            /** Sendable */
+            sendable: boolean;
+            /** Sendability Reason */
+            sendability_reason: string | null;
+            /** Available From */
+            available_from: string | null;
         };
         /** ValidationError */
         ValidationError: {

@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -26,6 +26,7 @@ class Shipment(Base):
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
     delivery_method: Mapped[str | None] = mapped_column(String(100), nullable=True)
     origin_flag: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    received_on: Mapped[date | None] = mapped_column(Date)
 
 
 class Container(Base):

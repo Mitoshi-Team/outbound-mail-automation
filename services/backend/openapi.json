@@ -1700,6 +1700,37 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "sendable": {
+            "type": "boolean",
+            "title": "Sendable"
+          },
+          "sendability_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sendability Reason"
+          },
+          "available_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available From"
           }
         },
         "type": "object",
@@ -1707,7 +1738,11 @@
           "barcode",
           "mail_kind",
           "weight_g",
-          "status"
+          "status",
+          "data_source",
+          "sendable",
+          "sendability_reason",
+          "available_from"
         ],
         "title": "ShipmentOut",
         "description": "Отправление после проверки (спека: openspec/specs/identification)."

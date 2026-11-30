@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +19,10 @@ class ShipmentOut(BaseModel):
     # BR-004: негабарит — тяжелее лимита любой физической тары (спека containers)
     oversize: bool = False
     status: str
+    data_source: str
+    sendable: bool
+    sendability_reason: str | None
+    available_from: date | None
 
 
 class DispatchPlanOut(BaseModel):
