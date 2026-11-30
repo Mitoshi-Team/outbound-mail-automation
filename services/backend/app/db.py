@@ -1,9 +1,11 @@
 from dataclasses import dataclass, field
+from datetime import date
 
-from sqlalchemy import MetaData, Table, inspect, text
+from sqlalchemy import Date, MetaData, Table, bindparam, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
+from app.sendability import ACCEPTED_ORIGIN, DEMO_RECENT_ACCEPTANCE_BARCODE, demo_received_on
 
 engine = create_async_engine(get_settings().database_url, echo=False)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -34,6 +36,7 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "destination_index", "VARCHAR(6)"),
     ("containers", "delivery_method", "VARCHAR(50)"),
     ("shipments", "destination_index", "VARCHAR(6)"),
+    ("shipments", "received_on", "DATE"),
     ("containers", "direction", "VARCHAR(255)"),
     ("containers", "label_printed", "BOOLEAN NOT NULL DEFAULT FALSE"),
     # Реквизиты ёмкости change #10 (спека containers, «Реквизиты ёмкости»)
@@ -79,6 +82,19 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
                     "UPDATE shipments SET destination_index = :destination "
                     "WHERE barcode = :barcode AND destination_index IS NULL"
                 ), [{"barcode": barcode, "destination": demo_index(barcode)} for barcode in barcodes])
+
+        # Бэкфилл только при добавлении колонки. Поздние записи без даты остаются заблокированными.
+        if "shipments.received_on" in result.added_columns and "origin_flag" in existing["shipments"]:
+            today = date.today()
+            await conn.execute(text(
+                "UPDATE shipments SET received_on = CASE WHEN barcode = :recent THEN :today ELSE :expired END "
+                "WHERE origin_flag = :origin AND received_on IS NULL"
+            ).bindparams(bindparam("today", type_=Date()), bindparam("expired", type_=Date())), {
+                "recent": DEMO_RECENT_ACCEPTANCE_BARCODE,
+                "today": today,
+                "expired": demo_received_on("", today),
+                "origin": ACCEPTED_ORIGIN,
+            })
 
         # Прежнее направление ёмкости не определяет исходный индекс и способ
         # однозначно. Эти поля остаются NULL до подтверждения маршрута оператором.

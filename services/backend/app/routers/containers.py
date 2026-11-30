@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -5,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
+from app.sendability import check_sendability
 from app.models import Container, ContainerItem, Shipment
 from app.reference import (
     CATEGORY_OPTIONS,
@@ -588,6 +591,9 @@ async def add_item(
             status_code=404,
             detail=f"Отправление {barcode} не найдено — сначала зарегистрируйте и проверьте его",
         )
+    decision = check_sendability(shipment.barcode, shipment.origin_flag, shipment.received_on, today=date.today())
+    if not decision.sendable:
+        raise HTTPException(status_code=409, detail=decision.reason)
     if container.container_kind == RPO_GROUP_KIND:
         await _check_rpo_shipment_route(session, shipment, container.direction)
     items = await _container_items(container_id, session)

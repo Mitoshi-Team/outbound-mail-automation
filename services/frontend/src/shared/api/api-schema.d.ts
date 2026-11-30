@@ -297,7 +297,7 @@ export interface paths {
         };
         /**
          * Outgoing Invoice
-         * @description Накладная ф.23а на сформированную почту — только количества (BR-010/029).
+         * @description Накладная ф.23а на сформированную почту с адресатом рейса и сводными количествами (BR-010/029).
          */
         get: operations["outgoing_invoice_api_documents_outgoing_invoice_get"];
         put?: never;
@@ -546,6 +546,14 @@ export interface components {
             oversize: boolean;
             /** Status */
             status: string;
+            /** Data Source */
+            data_source: string;
+            /** Sendable */
+            sendable: boolean;
+            /** Sendability Reason */
+            sendability_reason: string | null;
+            /** Available From */
+            available_from: string | null;
         };
         /** ValidationError */
         ValidationError: {

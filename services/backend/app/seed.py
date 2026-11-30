@@ -1,5 +1,6 @@
 import csv
 import logging
+from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.routers.dispatch_plan import demo_index
 from app.models import Container, Shipment
 from app.reference import KIND_MAX_WEIGHT_G
+from app.sendability import ACCEPTED_ORIGIN, demo_received_on
 from app.routers.containers import generate_container_barcode
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,7 @@ async def load_test_db_if_empty(session: AsyncSession, csv_path: str) -> int:
         logger.warning("Тестовая БД не найдена: %s — пропускаю загрузку", csv_path)
         return 0
 
+    today = date.today()
     shipments = [
         Shipment(
             barcode=row["Штриховой идентификатор отправления"].strip(),
@@ -79,6 +82,10 @@ async def load_test_db_if_empty(session: AsyncSession, csv_path: str) -> int:
             category=row["Категория отправления"].strip() or None,
             delivery_method=row["Способ пересылки"].strip() or None,
             origin_flag=row["Признак происхождения"].strip() or None,
+            received_on=(
+                demo_received_on(row["Штриховой идентификатор отправления"].strip(), today)
+                if row["Признак происхождения"].strip() == ACCEPTED_ORIGIN else None
+            ),
         )
         for row in rows
         if row.get("Штриховой идентификатор отправления", "").strip()

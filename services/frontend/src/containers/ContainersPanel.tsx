@@ -6,6 +6,7 @@ import {
   CONTAINER_KIND_RPO_GROUP,
   CONTAINER_STATUS,
 } from "../shared/constants";
+import { sendabilityWarning } from "../shared/sendability";
 import { t } from "../shared/i18n";
 import type { Container, Shipment } from "../shared/types";
 import { useAppStore, type AttachSuccess } from "../store/useAppStore";
@@ -84,7 +85,7 @@ export function ContainerActionsView({
         ? t("containers.alreadyInside")
         : attached
           ? t("containers.attachedElsewhere")
-          : matrixReason;
+          : shipment.sendable ? matrixReason : sendabilityWarning(shipment);
   const closed = container.status !== CONTAINER_STATUS.OPEN;
   const showMatrixReason = matrixReason !== null && disabledReason === matrixReason;
 
@@ -230,7 +231,11 @@ export function ContainersPanel() {
         </Button>
       </div>
 
-      {oversizeFree && (
+      {shipment && !shipment.sendable && (
+        <WarningBanner tone="warning">{sendabilityWarning(shipment)}</WarningBanner>
+      )}
+
+      {oversizeFree && shipment.sendable && (
         <WarningBanner tone="warning">
           <div>{t("containers.rpo.notice")}</div>
           <div>

@@ -39,6 +39,7 @@ def seed_shipment(session_factory, barcode: str, weight_g: int) -> None:
             # merge: отдельные сценарии уточняют вес предзаполненного отправления
             await session.merge(
                 Shipment(
+                    origin_flag="Возврат",
                     barcode=barcode,
                     mail_kind="Посылка",
                     category="Заказное",

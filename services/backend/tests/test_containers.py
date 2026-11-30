@@ -23,6 +23,7 @@ def seed_default_shipments(session_factory) -> None:
             session.add_all(
                 [
                     Shipment(
+                        origin_flag="Возврат",
                         barcode=f"IN26111600000{number}",
                         mail_kind="Письмо",
                         category="Заказное",

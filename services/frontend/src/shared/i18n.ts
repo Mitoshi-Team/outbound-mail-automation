@@ -120,6 +120,10 @@ const ru = {
   "containers.rpo.action": "В группу РПО",
 
   // Карточка отправления
+  "shipments.source": "Источник данных",
+  "shipments.sendable": "Подлежит отправке",
+  "shipments.notSendable": "Не подлежит отправке",
+  "shipments.availableFrom": "Отправка доступна с",
   "shipments.oversizeBadge": "Негабарит: не помещается в стандартную тару — направьте в группу РПО (BR-004)",
 
   // Панель документов (способность 3)
