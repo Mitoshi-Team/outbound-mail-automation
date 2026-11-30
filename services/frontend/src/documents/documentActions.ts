@@ -8,6 +8,11 @@ import { extractDetail } from "../shared/api/extractDetail";
 
 export type PrintResult = { ok: true; html: string } | { ok: false; error: string };
 
+/** Результат подтверждения вывоза (change #31): дата рейса и признак повтора. */
+export type DispatchResult =
+  | { ok: true; dispatchedAt: string | null; containersCount: number; alreadyDispatched: boolean }
+  | { ok: false; error: string };
+
 type RawResponse = { data?: unknown; error?: unknown };
 
 /** Минимальное раскодирование сущностей в тексте <title> (escape бэкенда). */
@@ -87,4 +92,26 @@ export function reprintF16(containerId: number): Promise<PrintResult> {
       parseAs: "text",
     }),
   );
+}
+
+/**
+ * Передать почту водителю (change #31, BR-012): подтверждение вывоза.
+ * Успех определяется ответом на POST (RS-020); обновление списка — отдельным
+ * действием в панели, его ошибка не отменяет уже принятый вывоз.
+ */
+export async function dispatchShipments(): Promise<DispatchResult> {
+  try {
+    const { data, error } = await api.POST("/api/documents/dispatch", {});
+    if (error === undefined && data) {
+      return {
+        ok: true,
+        dispatchedAt: data.dispatched_at ?? null,
+        containersCount: data.containers_count,
+        alreadyDispatched: data.already_dispatched,
+      };
+    }
+    return { ok: false, error: extractDetail(error) };
+  } catch (err) {
+    return { ok: false, error: extractDetail(err) };
+  }
 }

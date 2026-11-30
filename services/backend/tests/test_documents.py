@@ -541,3 +541,95 @@ def test_invoice_grid_fits_print_page() -> None:
     assert "overflow-wrap: anywhere" in html
     for title in (*INVOICE_GRID_TITLES, "Всего ёмкостей", "Всего РПО, пересылаемых открыто"):
         assert title in html
+
+
+# Issue #31: подтверждение вывоза (спека documents, «Подтверждение вывоза», BR-012)
+def _printed_container(client: TestClient, session_factory, barcode: str = FIRST_BARCODE) -> int:
+    """Сформированная ёмкость: ярлык напечатан — почта попадает в ф.23а (BR-029)."""
+    seed_shipments(session_factory, {barcode: "Письмо"})
+    container_id = create_container(client)
+    add_item(client, container_id, barcode, 1_000)
+    close_container(client, container_id)
+    assert client.post(f"/api/documents/containers/{container_id}/label").status_code == 200
+    return container_id
+
+
+def test_dispatch_marks_only_formed_containers(client: TestClient, session_factory) -> None:
+    """WHEN оператор подтверждает передачу THEN сформированные ёмкости — «вывезены».
+    Черновик (без ярлыка) не трогается (RT-001, BR-029)."""
+    printed = _printed_container(client, session_factory)
+    draft = create_container(client)
+
+    res = client.post("/api/documents/dispatch")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["containers_count"] == 1
+    assert body["already_dispatched"] is False
+    assert body["dispatched_at"] is not None
+
+    by_id = {c["id"]: c for c in client.get("/api/containers").json()["containers"]}
+    assert by_id[printed]["status"] == "dispatched"
+    assert by_id[printed]["dispatched_at"] == body["dispatched_at"]
+    assert by_id[draft]["status"] == "open"
+    assert by_id[draft]["dispatched_at"] is None
+
+
+def test_repeated_dispatch_is_idempotent(client: TestClient, session_factory) -> None:
+    """Повтор подтверждения не меняет состояние и дату рейса (RS-012)."""
+    _printed_container(client, session_factory)
+    first = client.post("/api/documents/dispatch")
+    assert first.status_code == 200, first.text
+    state_before = client.get("/api/containers").json()["containers"]
+
+    second = client.post("/api/documents/dispatch")
+    assert second.status_code == 200, second.text
+    assert second.json()["already_dispatched"] is True
+    assert second.json()["dispatched_at"] == first.json()["dispatched_at"]
+    assert client.get("/api/containers").json()["containers"] == state_before
+
+
+def test_dispatch_of_new_trip_does_not_rewrite_previous_date(client: TestClient, session_factory) -> None:
+    """Ёмкости, сформированные после первого рейса, вывозятся следующим; дата
+    первого рейса не перезаписывается (RS-018 — дата фиксируется первой операцией)."""
+    first_container = _printed_container(client, session_factory, FIRST_BARCODE)
+    first = client.post("/api/documents/dispatch").json()
+    second_container = _printed_container(client, session_factory, "IN261116000002")
+
+    next_trip = client.post("/api/documents/dispatch")
+    assert next_trip.status_code == 200, next_trip.text
+    assert next_trip.json()["containers_count"] == 2
+    assert next_trip.json()["already_dispatched"] is False
+
+    by_id = {c["id"]: c for c in client.get("/api/containers").json()["containers"]}
+    assert by_id[first_container]["dispatched_at"] == first["dispatched_at"]
+    assert by_id[second_container]["dispatched_at"] == next_trip.json()["dispatched_at"]
+
+
+def test_reprint_after_dispatch_is_allowed(client: TestClient, session_factory) -> None:
+    """После вывоза перепечатка ярлыка/накладной разрешена (tasks.md #31)."""
+    container_id = _printed_container(client, session_factory)
+    assert client.post("/api/documents/dispatch").status_code == 200
+
+    assert client.get(f"/api/documents/containers/{container_id}/label").status_code == 200
+    assert client.get("/api/documents/outgoing-invoice").status_code == 200
+
+
+def test_dispatch_includes_open_rpo_group(client: TestClient, session_factory) -> None:
+    """Открытая группа РПО не имеет ярлыка, но учитывается в ф.23а (BR-029) и вывозе."""
+    route = {
+        "destination_index": "101000",
+        "delivery_method": "Наземный",
+        "direction": "Москва 101000",
+    }
+    group = client.post("/api/containers/rpo-group", json=route)
+    assert group.status_code == 200, group.text
+
+    res = client.post("/api/documents/dispatch")
+    assert res.status_code == 200, res.text
+    assert res.json()["containers_count"] == 1
+    document = next(
+        item for item in client.get("/api/documents").json()["items"]
+        if item["container_id"] == group.json()["id"]
+    )
+    assert document["status"] == "dispatched"
+    assert document["dispatched_at"] == res.json()["dispatched_at"]

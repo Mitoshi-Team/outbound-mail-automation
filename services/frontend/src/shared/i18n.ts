@@ -53,6 +53,7 @@ const ru = {
   "containers.close": "Закрыть ёмкость",
   "containers.noShipment": "Сначала отсканируйте отправление",
   "containers.closed": "Ёмкость закрыта — состав менять нельзя",
+  "containers.dispatched": "Почта передана водителю — состав менять нельзя (BR-028)",
   "containers.alreadyInside": "Отправление уже в этой ёмкости",
   "containers.attachedElsewhere": "Отправление уже вложено в другую ёмкость",
   "containers.attach.success": "Отправление вложено в ёмкость",
@@ -147,6 +148,13 @@ const ru = {
   "documents.printF16": "Печать ф.16",
   "documents.reprintF16": "Повторная печать ф.16",
   "documents.f16PreviewTitle": "Накладная ф.16 — PDF-превью",
+  // Вывоз почты (change #31, BR-012, SC-001 шаг 9)
+  "documents.dispatch": "Передать водителю",
+  "documents.dispatchConfirmText": "Передать всю сформированную почту водителю? После этого менять состав ёмкостей будет нельзя (BR-012).",
+  "documents.dispatchConfirm": "Передать",
+  "documents.dispatchCancel": "Отменить",
+  "documents.dispatchErrorPrefix": "Вывоз не подтверждён",
+  "documents.dispatched": "Отправлено",
 } as const;
 
 export type I18nKey = keyof typeof ru;

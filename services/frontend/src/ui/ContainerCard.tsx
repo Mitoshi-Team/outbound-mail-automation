@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { Container, ContainerItem } from "../shared/types";
 import { DataTable } from "./DataTable";
@@ -28,7 +29,14 @@ export function ContainerCard({ container, actions }: Props) {
       <strong>
         №{container.id} — {container.container_kind}
       </strong>{" "}
-      ({container.category ?? t("containers.category.pending")}) <StatusChip status={container.status} />
+      ({container.category ?? t("containers.category.pending")}){" "}
+      <StatusChip
+        status={
+          container.status === CONTAINER_STATUS.DISPATCHED
+            ? t("documents.dispatched")
+            : container.status
+        }
+      />
       <div className="ui-container-card__progress" title={`${container.weight_g} г`}>
         <div className="ui-container-card__progress-bar" style={{ width: `${pct}%` }} />
       </div>

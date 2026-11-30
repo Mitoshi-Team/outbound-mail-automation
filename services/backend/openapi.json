@@ -568,6 +568,28 @@
         }
       }
     },
+    "/api/documents/dispatch": {
+      "post": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Dispatch Containers",
+        "description": "Подтверждение вывоза (change #31, BR-012, SC-001 шаг 9): фиксирует\nдату рейса у всей сформированной почты. Повтор не меняет состояние (RS-012),\nно досылает ёмкости, сформированные после предыдущего рейса.",
+        "operationId": "dispatch_containers_api_documents_dispatch_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents/containers/{container_id}/label": {
       "post": {
         "tags": [
@@ -1204,6 +1226,18 @@
             "title": "Label Printed",
             "default": false
           },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ContainerItemOut"
@@ -1242,6 +1276,37 @@
           "containers"
         ],
         "title": "ContainersListOut"
+      },
+      "DispatchOut": {
+        "properties": {
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
+          "containers_count": {
+            "type": "integer",
+            "title": "Containers Count"
+          },
+          "already_dispatched": {
+            "type": "boolean",
+            "title": "Already Dispatched"
+          }
+        },
+        "type": "object",
+        "required": [
+          "containers_count",
+          "already_dispatched"
+        ],
+        "title": "DispatchOut",
+        "description": "Ответ подтверждения вывоза (change #31, BR-012): дата рейса и эффект повтора."
       },
       "DispatchPlanOut": {
         "properties": {
@@ -1293,6 +1358,18 @@
           "label_printed": {
             "type": "boolean",
             "title": "Label Printed"
+          },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
           }
         },
         "type": "object",

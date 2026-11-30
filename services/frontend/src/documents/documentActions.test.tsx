@@ -14,6 +14,7 @@ import { api } from "../shared/api/client";
 import type { Container } from "../shared/types";
 import { DocumentsView } from "./DocumentsPanel";
 import {
+  dispatchShipments,
   documentTitleFromHtml,
   loadOutgoingInvoice,
   printContainerLabel,
@@ -187,6 +188,33 @@ describe("Имя файла «Сохранить как PDF» (issue #21: пре
   });
 });
 
+describe("Передача водителю (issue #31, BR-012)", () => {
+  it("успешный POST возвращает дату рейса и признак повтора", async () => {
+    postMock.mockResolvedValueOnce({
+      data: { dispatched_at: "2026-11-30T10:00:00", containers_count: 2, already_dispatched: false },
+      error: undefined,
+    } as never);
+
+    const result = await dispatchShipments();
+    expect(postMock).toHaveBeenCalledWith("/api/documents/dispatch", {});
+    expect(result).toEqual({
+      ok: true,
+      dispatchedAt: "2026-11-30T10:00:00",
+      containersCount: 2,
+      alreadyDispatched: false,
+    });
+  });
+
+  it("ошибка API — причина без изменения состояния", async () => {
+    postMock.mockResolvedValueOnce({
+      data: undefined,
+      error: { status: 409, detail: "нет сформированной почты" },
+    } as never);
+    const result = await dispatchShipments();
+    expect(result).toEqual({ ok: false, error: "нет сформированной почты" });
+  });
+});
+
 describe("Панель документов (рабочее место, SC-008)", () => {
   const noop = () => undefined;
 
@@ -197,6 +225,12 @@ describe("Панель документов (рабочее место, SC-008)"
         preview={null}
         rpoGroups={[]}
         printError={null}
+        candidatesCount={0}
+        allDispatched={false}
+        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
         onPrintLabel={noop}
         onPrintF16={noop}
         onPrintInvoice={noop}
@@ -220,6 +254,12 @@ describe("Панель документов (рабочее место, SC-008)"
         preview={null}
         rpoGroups={[]}
         printError={null}
+        candidatesCount={0}
+        allDispatched={false}
+        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
         onPrintLabel={noop}
         onPrintF16={noop}
         onPrintInvoice={noop}
@@ -238,6 +278,12 @@ describe("Панель документов (рабочее место, SC-008)"
         preview={null}
         rpoGroups={[]}
         printError={null}
+        candidatesCount={0}
+        allDispatched={false}
+        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
         onPrintLabel={noop}
         onPrintF16={noop}
         onPrintInvoice={noop}
@@ -260,6 +306,12 @@ describe("Панель документов (рабочее место, SC-008)"
           message: "принтер недоступен",
           target: { kind: "label", containerId: 7, reprint: false },
         }}
+        candidatesCount={0}
+        allDispatched={false}
+        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
         onPrintLabel={noop}
         onPrintF16={noop}
         onPrintInvoice={noop}
@@ -282,6 +334,12 @@ describe("Панель документов (рабочее место, SC-008)"
         rpoGroups={[rpoGroup]}
         preview={null}
         printError={null}
+        candidatesCount={0}
+        allDispatched={false}
+        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
         onPrintLabel={noop}
         onPrintF16={noop}
         onPrintInvoice={noop}
@@ -293,5 +351,56 @@ describe("Панель документов (рабочее место, SC-008)"
     expect(html).toContain("Группы РПО");
     expect(html).toContain("Печать ф.16");
     expect(html).toContain("Повторная печать ф.16");
+  });
+
+  it("подтверждение вывоза — предупреждение с отдельными кнопками (issue #31)", () => {
+    const html = renderToStaticMarkup(
+      <DocumentsView
+        closed={[{ ...closedContainer, label_printed: true } as unknown as Container]}
+        preview={null}
+        rpoGroups={[]}
+        printError={null}
+        candidatesCount={1}
+        allDispatched={false}
+        dispatchState={{ confirming: true, error: null, dispatchedAt: null }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
+        onPrintLabel={noop}
+        onPrintF16={noop}
+        onPrintInvoice={noop}
+        onRetry={noop}
+        onClosePreview={noop}
+      />,
+    );
+
+    expect(html).toContain("Передать всю сформированную почту");
+    expect(html).toContain("Передать</button>");
+    expect(html).toContain("Отменить");
+  });
+
+  it("после вывоза карточка и накладная показывают «Отправлено» (issue #31)", () => {
+    const html = renderToStaticMarkup(
+      <DocumentsView
+        closed={[{ ...closedContainer, status: "dispatched", label_printed: true } as unknown as Container]}
+        preview={null}
+        rpoGroups={[]}
+        printError={null}
+        candidatesCount={1}
+        allDispatched
+        dispatchState={{ confirming: false, error: null, dispatchedAt: "2026-11-30T10:00:00" }}
+        onDispatch={noop}
+        onDispatchConfirm={noop}
+        onDispatchCancel={noop}
+        onPrintLabel={noop}
+        onPrintF16={noop}
+        onPrintInvoice={noop}
+        onRetry={noop}
+        onClosePreview={noop}
+      />,
+    );
+
+    expect(html).toContain("Отправлено");
+    expect(html).not.toContain("Передать водителю");
   });
 });

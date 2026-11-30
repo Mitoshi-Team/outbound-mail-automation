@@ -69,13 +69,17 @@ class Container(Base):
     tara_weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     max_weight_g: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed
+    status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed / dispatched
     # «Ярлык напечатан» (спека documents, «Первичная печать ярлыка») — повторная
     # печать флаг не снимает (RS-012: мутация идемпотентна)
     label_printed: Mapped[bool] = mapped_column(Boolean, default=False)
     # «Дата и место формирования» ярлыка (бланк): фиксируется ПЕРВОЙ печатью —
     # повторная печать дату не меняет (ревью PR #29, P2). NULL — до первой печати
     label_formed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Вывоз почты подтверждением «Передать водителю» (change #31, BR-012).
+    # NULL — ёмкость ещё не вывезена; старые строки не бэкфиллим: факта вывоза
+    # в них нет, а дергать состав после вывоза запрещено (BR-028).
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ContainerItem(Base):

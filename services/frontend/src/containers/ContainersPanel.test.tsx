@@ -78,6 +78,23 @@ describe("ContainerActionsView — действия по состоянию ём
     expect(html).toContain("Реквизиты");
   });
 
+  it("issue #31: после вывоза состав заблокирован, «Вернуть из ёмкости» скрыто (BR-028)", () => {
+    const html = renderActions(
+      containerFixture({
+        id: 6,
+        status: "dispatched",
+        items: [{ barcode: shipment.barcode, weight_g: shipment.weight_g }],
+      }),
+      shipment,
+      true,
+    );
+
+    expect(html).toContain("Почта передана водителю");
+    expect(html).not.toContain("Вернуть из ёмкости");
+    expect(html).not.toContain("Закрыть ёмкость");
+    expect(html).toContain("Реквизиты");
+  });
+
   it("Scenario: Группы РПО разделяются по направлению — выбор направления и закрытие: ф.16 печатается в панели документов (BR-004)", () => {
     const html = renderActions(containerFixture({ id: 3, container_kind: "группа РПО" }));
 

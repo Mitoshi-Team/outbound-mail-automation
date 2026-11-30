@@ -240,6 +240,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dispatch Containers
+         * @description Подтверждение вывоза (change #31, BR-012, SC-001 шаг 9): фиксирует
+         *     дату рейса у всей сформированной почты. Повтор не меняет состояние (RS-012),
+         *     но досылает ёмкости, сформированные после предыдущего рейса.
+         */
+        post: operations["dispatch_containers_api_documents_dispatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/containers/{container_id}/label": {
         parameters: {
             query?: never;
@@ -455,6 +477,8 @@ export interface components {
              * @default false
              */
             label_printed: boolean;
+            /** Dispatched At */
+            dispatched_at?: string | null;
             /**
              * Items
              * @default []
@@ -467,6 +491,18 @@ export interface components {
             total: number;
             /** Containers */
             containers: components["schemas"]["ContainerOut"][];
+        };
+        /**
+         * DispatchOut
+         * @description Ответ подтверждения вывоза (change #31, BR-012): дата рейса и эффект повтора.
+         */
+        DispatchOut: {
+            /** Dispatched At */
+            dispatched_at?: string | null;
+            /** Containers Count */
+            containers_count: number;
+            /** Already Dispatched */
+            already_dispatched: boolean;
         };
         /** DispatchPlanOut */
         DispatchPlanOut: {
@@ -491,6 +527,8 @@ export interface components {
             status: string;
             /** Label Printed */
             label_printed: boolean;
+            /** Dispatched At */
+            dispatched_at?: string | null;
         };
         /** DocumentsListOut */
         DocumentsListOut: {
@@ -963,6 +1001,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentsListOut"];
+                };
+            };
+        };
+    };
+    dispatch_containers_api_documents_dispatch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
                 };
             };
         };

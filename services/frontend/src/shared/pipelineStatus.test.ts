@@ -88,4 +88,16 @@ describe("shipmentPipelineStatus — единый статус конвейер�
     ];
     expect(shipmentPipelineStatus(shipment, containers)).toBe(SHIPMENT_STATUS.ATTACHED);
   });
+
+  it("issue #31: после вывоза отправление получает финальный статус «отправлено» (SC-001 шаг 9)", () => {
+    const containers = [
+      containerFixture({
+        id: 5,
+        status: "dispatched",
+        label_printed: true,
+        items: [{ barcode: shipment.barcode, weight_g: 19 }],
+      }),
+    ];
+    expect(shipmentPipelineStatus(shipment, containers)).toBe(SHIPMENT_STATUS.DISPATCHED);
+  });
 });

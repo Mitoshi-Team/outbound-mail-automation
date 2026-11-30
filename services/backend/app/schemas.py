@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -65,6 +65,8 @@ class ContainerOut(BaseModel):
     max_weight_g: int | None = None
     status: str
     label_printed: bool = False
+    # change #31: NULL — почта ещё не передана водителю
+    dispatched_at: datetime | None = None
     items: list[ContainerItemOut] = []
 
 
@@ -111,8 +113,17 @@ class DocumentItemOut(BaseModel):
     container_kind: str
     status: str
     label_printed: bool
+    dispatched_at: datetime | None = None
 
 
 class DocumentsListOut(BaseModel):
     total: int
     items: list[DocumentItemOut]
+
+
+class DispatchOut(BaseModel):
+    """Ответ подтверждения вывоза (change #31, BR-012): дата рейса и эффект повтора."""
+
+    dispatched_at: datetime | None = None
+    containers_count: int
+    already_dispatched: bool

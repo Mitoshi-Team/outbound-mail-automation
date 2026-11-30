@@ -7,6 +7,7 @@ import type { Container } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
 import { Button, Modal, StatusChip, WarningBanner } from "../ui";
 import {
+  dispatchShipments,
   documentTitleFromHtml,
   loadOutgoingInvoice,
   printContainerLabel,
@@ -27,14 +28,26 @@ export type PrintTarget =
 
 export type PrintError = { message: string; target: PrintTarget };
 
+type DispatchState = {
+  confirming: boolean;
+  error: string | null;
+  dispatchedAt: string | null;
+};
+
 type DocumentsViewProps = {
   closed: Container[];
   rpoGroups: Container[];
+  candidatesCount: number;
+  allDispatched: boolean;
+  dispatchState: DispatchState;
   preview: Preview | null;
   printError: PrintError | null;
   onPrintLabel: (containerId: number, reprint: boolean) => void;
   onPrintF16: (containerId: number, reprint: boolean) => void;
   onPrintInvoice: () => void;
+  onDispatch: () => void;
+  onDispatchConfirm: () => void;
+  onDispatchCancel: () => void;
   onRetry: () => void;
   onClosePreview: () => void;
 };
@@ -48,11 +61,17 @@ type DocumentsViewProps = {
 export function DocumentsView({
   closed,
   rpoGroups,
+  candidatesCount,
+  allDispatched,
+  dispatchState,
   preview,
   printError,
   onPrintLabel,
   onPrintF16,
   onPrintInvoice,
+  onDispatch,
+  onDispatchConfirm,
+  onDispatchCancel,
   onRetry,
   onClosePreview,
 }: DocumentsViewProps) {
@@ -75,10 +94,40 @@ export function DocumentsView({
     <section aria-labelledby="documents-title" className="documents-panel">
       <div className="panel-heading">
         <h2 id="documents-title">{t("documents.panelTitle")}</h2>
-        <Button type="button" onClick={onPrintInvoice}>
-          {t("documents.printInvoice")}
-        </Button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {allDispatched && <StatusChip status={t("documents.dispatched")} />}
+          {candidatesCount > 0 && !allDispatched && !dispatchState.confirming && (
+            <Button type="button" onClick={onDispatch}>
+              {t("documents.dispatch")}
+            </Button>
+          )}
+          <Button type="button" onClick={onPrintInvoice}>
+            {t("documents.printInvoice")}
+          </Button>
+        </div>
       </div>
+
+      {dispatchState.confirming && (
+        <WarningBanner tone="warning">
+          <div>{t("documents.dispatchConfirmText")}</div>
+          <div className="ui-modal__footer">
+            <Button type="button" onClick={onDispatchConfirm}>
+              {t("documents.dispatchConfirm")}
+            </Button>
+            <Button type="button" variant="secondary" onClick={onDispatchCancel}>
+              {t("documents.dispatchCancel")}
+            </Button>
+          </div>
+        </WarningBanner>
+      )}
+
+      {dispatchState.error && (
+        <WarningBanner tone="error">
+          <div>
+            {t("documents.dispatchErrorPrefix")}: {dispatchState.error}
+          </div>
+        </WarningBanner>
+      )}
 
       {printError && (
         <WarningBanner tone="error">
@@ -107,6 +156,13 @@ export function DocumentsView({
                 </div>
                 <div className="document-card__note">{g.direction ?? t("dispatch.required")}</div>
                 <div className="document-card__actions">
+                  <StatusChip
+                    status={
+                      g.status === CONTAINER_STATUS.DISPATCHED
+                        ? t("documents.dispatched")
+                        : t("documents.f16OpenRpo")
+                    }
+                  />
                   <Button type="button" disabled={!g.direction || !g.destination_index || !g.delivery_method} onClick={() => onPrintF16(g.id, false)}>
                     {t("documents.printF16")}
                   </Button>
@@ -133,7 +189,15 @@ export function DocumentsView({
                 {c.direction ?? t("documents.noDirection")}
               </div>
               <div className="document-card__actions">
-                <StatusChip status={c.label_printed ? t("documents.labelPrinted") : t("documents.labelNotPrinted")} />
+                <StatusChip
+                  status={
+                    c.status === CONTAINER_STATUS.DISPATCHED
+                      ? t("documents.dispatched")
+                      : c.label_printed
+                        ? t("documents.labelPrinted")
+                        : t("documents.labelNotPrinted")
+                  }
+                />
                 <Button type="button" onClick={() => onPrintLabel(c.id, c.label_printed)}>
                   {c.label_printed ? t("documents.reprintLabel") : t("documents.printLabel")}
                 </Button>
@@ -175,14 +239,29 @@ export function DocumentsView({
  */
 export function DocumentsPanel() {
   const containers = useAppStore((s) => s.containers);
+  // Вывезенные ёмкости остаются в списке: их статус меняется, но документы
+  // доступны для повторной печати (tasks.md #31).
   const closed = containers.filter(
-    (c) => c.status === CONTAINER_STATUS.CLOSED && c.container_kind !== CONTAINER_KIND_RPO_GROUP,
+    (c) =>
+      (c.status === CONTAINER_STATUS.CLOSED || c.status === CONTAINER_STATUS.DISPATCHED) &&
+      c.container_kind !== CONTAINER_KIND_RPO_GROUP,
   );
   // Группа РПО уезжает открытой (BR-004) — ф.16 доступна и без закрытия
   const rpoGroups = containers.filter((c) => c.container_kind === CONTAINER_KIND_RPO_GROUP);
+  // Набор кандидатов на вывоз — тот же, что у ф.23а (BR-029): напечатанный
+  // ярлык или группа РПО. Оба действия видят одинаковый состав (RS-002).
+  const candidates = containers.filter(
+    (c) => c.label_printed || c.container_kind === CONTAINER_KIND_RPO_GROUP,
+  );
+  const allDispatched = candidates.length > 0 && candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED);
 
   const [preview, setPreview] = useState<Preview | null>(null);
   const [printError, setPrintError] = useState<PrintError | null>(null);
+  const [dispatchState, setDispatchState] = useState<DispatchState>({
+    confirming: false,
+    error: null,
+    dispatchedAt: null,
+  });
 
   const printLabel = async (containerId: number, reprint: boolean) => {
     const result = reprint
@@ -242,15 +321,33 @@ export function DocumentsPanel() {
     else void printLabel(target.containerId, target.reprint);
   };
 
+  const confirmDispatch = async () => {
+    const result = await dispatchShipments();
+    if (!result.ok) {
+      setDispatchState({ confirming: false, error: result.error, dispatchedAt: null });
+      return;
+    }
+    // RS-020: успех вывоза — по ответу POST. Ошибку обновления списка
+    // показывает store отдельным предупреждением, форму не воскрешаем.
+    setDispatchState({ confirming: false, error: null, dispatchedAt: result.dispatchedAt });
+    await loadContainers();
+  };
+
   return (
     <DocumentsView
       closed={closed}
       rpoGroups={rpoGroups}
+      candidatesCount={candidates.length}
+      allDispatched={allDispatched}
+      dispatchState={dispatchState}
       preview={preview}
       printError={printError}
       onPrintLabel={(id, reprint) => void printLabel(id, reprint)}
       onPrintF16={(id, reprint) => void printF16Doc(id, reprint)}
       onPrintInvoice={() => void printInvoice()}
+      onDispatch={() => setDispatchState((s) => ({ ...s, confirming: true, error: null }))}
+      onDispatchConfirm={() => void confirmDispatch()}
+      onDispatchCancel={() => setDispatchState((s) => ({ ...s, confirming: false }))}
       onRetry={retryPrint}
       onClosePreview={() => setPreview(null)}
     />

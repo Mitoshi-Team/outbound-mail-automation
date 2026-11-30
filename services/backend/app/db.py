@@ -44,6 +44,9 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "tara_weight_g", "BIGINT NOT NULL DEFAULT 0"),
     # Дата формирования ярлыка (ревью PR #29, P2): фиксируется первой печатью
     ("containers", "label_formed_at", "TIMESTAMP"),
+    # change #31: дата вывоза. Бэкфилл намеренно отсутствует — в старых строках
+    # нет факта передачи водителю; NULL означает «не вывезено» (RS-013).
+    ("containers", "dispatched_at", "TIMESTAMP"),
 ]
 
 

@@ -35,7 +35,7 @@ from app.rendering import (
 )
 from app.routers.containers import _get_container_locked
 from app.routers.dispatch_plan import check_direction
-from app.schemas import DocumentsListOut, DocumentItemOut
+from app.schemas import DispatchOut, DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
 
@@ -94,6 +94,18 @@ _CATEGORY_COLUMN: dict[str, str] = {
     "с порожней тарой": COLUMN_EMPTY_TARE,
     "с печатью": COLUMN_STAMPED,
 }
+
+
+def _formed_containers_stmt(*, for_update: bool = False):
+    """Сформированная почта ф.23а (BR-029): с напечатанным ярлыком и группы
+    РПО (у них ярлыка нет). Переиспользуется накладной и подтверждением
+    вывоза — оба действия обязаны видеть один и тот же набор (RS-002)."""
+    stmt = (
+        select(Container)
+        .where(Container.label_printed.is_(True) | (Container.container_kind == RPO_GROUP_KIND))
+        .order_by(Container.id)
+    )
+    return stmt.with_for_update() if for_update else stmt
 
 
 class InvoiceContainerData(NamedTuple):
@@ -212,9 +224,38 @@ async def list_documents(session: AsyncSession = Depends(get_session)) -> Docume
                 container_kind=c.container_kind,
                 status=c.status,
                 label_printed=bool(c.label_printed),
+                dispatched_at=c.dispatched_at,
             )
             for c in containers
         ],
+    )
+
+
+@router.post("/dispatch", response_model=DispatchOut)
+async def dispatch_containers(session: AsyncSession = Depends(get_session)) -> DispatchOut:
+    """Подтверждение вывоза (change #31, BR-012, SC-001 шаг 9): фиксирует
+    дату рейса у всей сформированной почты. Повтор не меняет состояние (RS-012),
+    но досылает ёмкости, сформированные после предыдущего рейса."""
+    containers = (
+        (await session.execute(_formed_containers_stmt(for_update=True))).scalars().all()
+    )
+    now = datetime.now()
+    changed = False
+    timestamps: list[datetime] = []
+    for container in containers:
+        if container.dispatched_at is None:
+            # FOR UPDATE сериализует параллельные подтверждения: второй запрос
+            # ждёт COMMIT первого и видит уже заполненную дату.
+            container.dispatched_at = now
+            container.status = "dispatched"
+            changed = True
+        timestamps.append(container.dispatched_at)
+    if changed:
+        await session.commit()
+    return DispatchOut(
+        dispatched_at=max(timestamps) if timestamps else None,
+        containers_count=len(containers),
+        already_dispatched=not changed,
     )
 
 
@@ -366,18 +407,7 @@ async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTML
     # открытие и сброс ярлыка после возврата исключают её из накладной. Группы
     # РПО не имеют ярлыков и учитываются всегда, включая открытые.
     containers = (
-        (
-            await session.execute(
-                select(Container)
-                .where(
-                    Container.label_printed.is_(True)
-                    | (Container.container_kind == RPO_GROUP_KIND)
-                )
-                .order_by(Container.id)
-            )
-        )
-        .scalars()
-        .all()
+        (await session.execute(_formed_containers_stmt())).scalars().all()
     )
     container_ids = [container.id for container in containers]
     if container_ids:

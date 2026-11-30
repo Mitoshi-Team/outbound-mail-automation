@@ -24,10 +24,11 @@ export const SHIPMENT_SEARCH_FOCUS_KEY = "F8";
 export const SHIPMENT_DRAFT_WEIGHT_PATTERN = /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)$/;
 
 // Конфигурационные константы домена (RS-010): статусы ёмкости из контракта API.
-// Значения — как в бэкенде (app/models.py: open / closed), меняются только вместе с контрактом.
+// Значения — как в бэкенде (app/models.py: open / closed / dispatched), меняются только вместе с контрактом.
 export const CONTAINER_STATUS = {
   OPEN: "open",
   CLOSED: "closed",
+  DISPATCHED: "dispatched",
 } as const;
 
 // Виртуальная ёмкость для негабарита (BR-004): значение — как в бэкенде

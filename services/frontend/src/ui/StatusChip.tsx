@@ -13,6 +13,7 @@ const TONE_BY_STATUS: Record<string, string> = {
   [SHIPMENT_STATUS.FOUND]: "",
   [SHIPMENT_STATUS.ATTACHED]: "ui-status-chip--progress",
   [SHIPMENT_STATUS.DOCS_READY]: "ui-status-chip--ok",
+  [SHIPMENT_STATUS.DISPATCHED]: "ui-status-chip--ok",
   "открыта": "",
   "закрыта": "ui-status-chip--progress",
   "не найдено": "ui-status-chip--warn",

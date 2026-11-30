@@ -103,6 +103,14 @@ async def _get_container_locked(container_id: int, session: AsyncSession) -> Con
     return result.scalar_one_or_none()
 
 
+def _dispatched_reason(container: Container) -> str | None:
+    """Причина отказа мутации после вывоза (change #31, BR-028) — до общих
+    проверок статуса, чтобы оператор видел настоящую причину, а не «закрыта»."""
+    if container.dispatched_at is not None or container.status == "dispatched":
+        return "Почта передана водителю — состав и реквизиты ёмкости менять нельзя (BR-028)"
+    return None
+
+
 def missing_requisites(container: Container) -> list[str]:
     """Перечень недостающих обязательных реквизитов (спека containers, «Неполные
     реквизиты»). Пустая/пробельная строка в старых записях = реквизит отсутствует
@@ -132,6 +140,7 @@ def to_dict(c: Container, items: list[ContainerItem]) -> ContainerOut:
         max_weight_g=c.max_weight_g,
         status=c.status,
         label_printed=bool(c.label_printed),
+        dispatched_at=c.dispatched_at,
         items=[ContainerItemOut(barcode=i.shipment_barcode, weight_g=i.weight_g) for i in items],
     )
 
@@ -377,6 +386,8 @@ async def update_container_details(
     container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    if reason := _dispatched_reason(container):
+        raise HTTPException(status_code=409, detail=reason)
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
     requested_kind = _clean_str(payload.container_kind)
@@ -562,6 +573,8 @@ async def add_item(
     container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    if reason := _dispatched_reason(container):
+        raise HTTPException(status_code=409, detail=reason)
     if container.status != "open":
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
     if container.container_kind == RPO_GROUP_KIND and not is_oversize_weight_g(payload.weight_g):
@@ -670,6 +683,8 @@ async def remove_item(
     container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    if reason := _dispatched_reason(container):
+        raise HTTPException(status_code=409, detail=reason)
     barcode = shipment_barcode.strip()
     item = await session.scalar(
         select(ContainerItem).where(
@@ -748,6 +763,8 @@ async def close_container(container_id: int, session: AsyncSession = Depends(get
     container = await _get_container_locked(container_id, session)
     if container is None:
         raise HTTPException(status_code=404, detail="Ёмкость не найдена")
+    if reason := _dispatched_reason(container):
+        raise HTTPException(status_code=409, detail=reason)
     if container.status != "open":
         # RS-012: повторное закрытие — идемпотентный отказ с той же причиной
         raise HTTPException(status_code=409, detail="Ёмкость закрыта — состав менять нельзя")
