@@ -28,6 +28,7 @@ def seed_shipment(
         async with session_factory() as session:
             await session.merge(
                 Shipment(
+                    origin_flag="Возврат",
                     barcode=barcode,
                     mail_kind=mail_kind,
                     category=category,

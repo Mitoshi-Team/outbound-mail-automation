@@ -1,5 +1,6 @@
 import type { Shipment } from "../shared/types";
 import { t } from "../shared/i18n";
+import { sendabilityWarning } from "../shared/sendability";
 import { StatusChip } from "./StatusChip";
 
 type Props = {
@@ -24,11 +25,16 @@ export function ShipmentCard({ shipment, status }: Props) {
         <div><dt>Поток</dt><dd>{shipment.origin_flag ?? "—"}</dd></div>
       </dl>
       <dl className="ticket-details">
+        <dt>{t("shipments.source")}</dt><dd>{shipment.data_source}</dd>
         <dt>Категория</dt><dd>{shipment.category ?? "—"}</dd>
         <dt>Пересылка</dt><dd>{shipment.delivery_method ?? "—"}</dd>
         <dt>Наименование</dt><dd>{shipment.short_name ?? "—"}</dd>
       </dl>
-      {shipment.oversize && (
+      <p role="status">
+        <strong>{t(shipment.sendable ? "shipments.sendable" : "shipments.notSendable")}</strong>
+        {!shipment.sendable && <><br />{sendabilityWarning(shipment)}</>}
+      </p>
+      {shipment.oversize && shipment.sendable && (
         <p role="note"><strong>{t("shipments.oversizeBadge")}</strong></p>
       )}
     </section>

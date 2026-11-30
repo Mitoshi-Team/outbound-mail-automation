@@ -17,6 +17,10 @@ const shipment: Shipment = {
   short_name: null,
   category: null,
   delivery_method: null,
+  data_source: "Тестовая БД (демо)",
+  sendable: true,
+  sendability_reason: null,
+  available_from: null,
   origin_flag: null,
   oversize: false,
   status: "найдено",
@@ -79,6 +83,13 @@ describe("ContainerActionsView — действия по состоянию ём
 
     expect(html).toContain("Направление");
     expect(html).toContain("Закрыть ёмкость");
+  });
+
+  it("Scenario SC-009: блокирует вложение при отказе кладовой", () => {
+    const html = renderActions(containerFixture({ id: 1 }), {
+      ...shipment, sendable: false, sendability_reason: "Кладовая отказала.",
+    });
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Кладовая отказала\."[^>]*>Вложить отправление/);
   });
 
   it("без проверенного отправления вложение заблокировано с подсказкой (SC-001)", () => {

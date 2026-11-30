@@ -77,6 +77,7 @@ def seed_shipments(session_factory, kinds_by_barcode: dict[str, str]) -> None:
             for barcode, kind in kinds_by_barcode.items():
                 session.add(
                     Shipment(
+                        origin_flag="Возврат",
                         barcode=barcode,
                         mail_kind=kind,
                         category="Заказное",
@@ -415,6 +416,7 @@ def test_invoice_rpo_group_with_ems_goes_to_ems_column(
         async with session_factory() as session:
             session.add(
                 Shipment(
+                    origin_flag="Возврат",
                     barcode=FIRST_BARCODE,
                     mail_kind="Отправление EMS",
                     category="Заказное",

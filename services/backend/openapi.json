@@ -742,7 +742,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "Outgoing Invoice",
-        "description": "Накладная ф.23а на сформированную почту — только количества (BR-010/029).",
+        "description": "Накладная ф.23а на сформированную почту с адресатом рейса и сводными количествами (BR-010/029).",
         "operationId": "outgoing_invoice_api_documents_outgoing_invoice_get",
         "responses": {
           "200": {
@@ -1454,6 +1454,37 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "sendable": {
+            "type": "boolean",
+            "title": "Sendable"
+          },
+          "sendability_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sendability Reason"
+          },
+          "available_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available From"
           }
         },
         "type": "object",
@@ -1461,7 +1492,11 @@
           "barcode",
           "mail_kind",
           "weight_g",
-          "status"
+          "status",
+          "data_source",
+          "sendable",
+          "sendability_reason",
+          "available_from"
         ],
         "title": "ShipmentOut",
         "description": "Отправление после проверки (спека: openspec/specs/identification)."

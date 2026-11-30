@@ -145,7 +145,7 @@ def test_rpo_groups_share_only_matching_direction(client, session_factory):
             for barcode, index, method in [
                 ("1", "101000", "Наземный"), ("2", "198261", "Авиа"), ("3", "198261", "Наземный"),
             ]:
-                session.add(Shipment(barcode=barcode, mail_kind="Посылка", category="Заказное",
+                session.add(Shipment(origin_flag="Возврат", barcode=barcode, mail_kind="Посылка", category="Заказное",
                     weight_g=weight, destination_index=index, delivery_method=method))
             await session.commit()
 
