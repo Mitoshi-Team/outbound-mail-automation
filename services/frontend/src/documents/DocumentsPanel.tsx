@@ -239,6 +239,14 @@ export function DocumentsView({
  */
 export function DocumentsPanel() {
   const containers = useAppStore((s) => s.containers);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [printError, setPrintError] = useState<PrintError | null>(null);
+  const [dispatchState, setDispatchState] = useState<DispatchState>({
+    confirming: false,
+    error: null,
+    dispatchedAt: null,
+  });
+
   // Вывезенные ёмкости остаются в списке: их статус меняется, но документы
   // доступны для повторной печати (tasks.md #31).
   const closed = containers.filter(
@@ -253,15 +261,11 @@ export function DocumentsPanel() {
   const candidates = containers.filter(
     (c) => c.label_printed || c.container_kind === CONTAINER_KIND_RPO_GROUP,
   );
-  const allDispatched = candidates.length > 0 && candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED);
-
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [printError, setPrintError] = useState<PrintError | null>(null);
-  const [dispatchState, setDispatchState] = useState<DispatchState>({
-    confirming: false,
-    error: null,
-    dispatchedAt: null,
-  });
+  // Ревью krangras #31: если POST успешен, показываем «Отправлено» даже при ошибке
+  // обновления списка (RS-020) — иначе кнопка появляется снова.
+  const allDispatched =
+    candidates.length > 0 &&
+    (candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED) || dispatchState.dispatchedAt !== null);
 
   const printLabel = async (containerId: number, reprint: boolean) => {
     const result = reprint
@@ -330,7 +334,14 @@ export function DocumentsPanel() {
     // RS-020: успех вывоза — по ответу POST. Ошибку обновления списка
     // показывает store отдельным предупреждением, форму не воскрешаем.
     setDispatchState({ confirming: false, error: null, dispatchedAt: result.dispatchedAt });
-    await loadContainers();
+    try {
+      await loadContainers();
+    } catch {
+      setDispatchState((s) => ({
+        ...s,
+        error: "Список не обновился автоматически — обновите страницу",
+      }));
+    }
   };
 
   return (

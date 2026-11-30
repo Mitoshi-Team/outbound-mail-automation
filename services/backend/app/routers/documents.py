@@ -239,6 +239,16 @@ async def dispatch_containers(session: AsyncSession = Depends(get_session)) -> D
     containers = (
         (await session.execute(_formed_containers_stmt(for_update=True))).scalars().all()
     )
+    # Ревью krangras #31: не вывозить черновую группу РПО без маршрута —
+    # печать ф.16 для неё невозможна, а после dispatch менять нельзя (BR-028).
+    containers = [
+        c
+        for c in containers
+        if not (
+            c.container_kind == RPO_GROUP_KIND
+            and (not c.direction or not c.destination_index or not c.delivery_method)
+        )
+    ]
     now = datetime.now()
     changed = False
     timestamps: list[datetime] = []
