@@ -338,4 +338,59 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     expect(host.textContent).toContain(invoiceDocument.number);
     expect(host.textContent).not.toContain("Документы не найдены");
   });
+
+  it("после формирования ф.23а сохраняет отправленный поиск при черновом ШИ", async () => {
+    // Scenario: поиск по реквизитам — черновое поле без submit не меняет выдачу после печати.
+    const submittedNumber = "830000000000";
+    const draftNumber = "8290000000000001";
+    const nextInvoice = {
+      ...invoiceDocument,
+      invoice_id: 13,
+      number: "8300000000000013",
+    };
+    const draftInvoice = {
+      ...invoiceDocument,
+      invoice_id: 14,
+      number: draftNumber,
+    };
+    getMock.mockClear();
+    getMock.mockImplementation(async (path: string, options?: unknown) => {
+      if (path !== "/api/documents") throw new Error("Неожиданный запрос");
+      const { query } = (options as { params: { query: { q?: string } } }).params;
+      return {
+        data: query.q === draftNumber
+          ? { total: 1, items: [draftInvoice] }
+          : { total: 2, items: [invoiceDocument, nextInvoice] },
+        error: undefined,
+      };
+    });
+    postMock.mockResolvedValue({
+      data: "<html><head><title>Накладная ф.23а</title></head><body>сохранено</body></html>",
+      error: undefined,
+    } as never);
+
+    await act(async () => setInputValue(
+      findInput(host, "ШИ ёмкости или номер накладной"),
+      submittedNumber,
+    ));
+    await act(async () => findButton(host, "Найти").click());
+    await settle();
+    await act(async () => setInputValue(
+      findInput(host, "ШИ ёмкости или номер накладной"),
+      draftNumber,
+    ));
+    await act(async () => findButton(host, "Накладная ф.23а (вся исходящая почта)").click());
+    await settle();
+    await act(async () => findButton(host, "Закрыть").click());
+
+    const lastSearch = (getMock.mock.calls as unknown as Array<[string, unknown?]>).at(-1);
+    expect(lastSearch?.[1]).toMatchObject({
+      params: { query: { q: submittedNumber, limit: 50, offset: 0 } },
+    });
+    expect(findInput(host, "ШИ ёмкости или номер накладной").value).toBe(draftNumber);
+    const results = host.querySelector(".documents-grid")?.textContent ?? "";
+    expect(results).toContain(invoiceDocument.number);
+    expect(results).toContain(nextInvoice.number);
+    expect(results).not.toContain(draftNumber);
+  });
 });

@@ -421,7 +421,7 @@ export function DocumentsPanel() {
       // RS-020: успешная печать сохраняется, даже если последующее обновление не удалось.
       await loadContainers();
       // RT-021: за время POST фильтры могли измениться — обновляем актуальную выдачу.
-      await performSearch(filtersRef.current, offsetRef.current);
+      await performSearch(submittedFiltersRef.current, offsetRef.current);
     }
   };
 
@@ -432,7 +432,7 @@ export function DocumentsPanel() {
       { kind: "f16", containerId, reprint },
       t("documents.f16PreviewTitle"),
     );
-    if (printed && !reprint) await performSearch(filtersRef.current, offsetRef.current);
+    if (printed && !reprint) await performSearch(submittedFiltersRef.current, offsetRef.current);
   };
 
   const printInvoice = async (invoiceId: number | null) => {
@@ -445,7 +445,7 @@ export function DocumentsPanel() {
       t("documents.invoicePreviewTitle"),
     );
     if (printed && invoiceId === null) {
-      await performSearch(filtersRef.current, offsetRef.current);
+      await performSearch(submittedFiltersRef.current, offsetRef.current);
     }
   };
 
