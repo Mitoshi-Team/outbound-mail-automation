@@ -11,6 +11,7 @@ vi.mock("../containers/containerActions", () => ({
   loadContainers: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { loadContainers } from "../containers/containerActions";
 import { api } from "../shared/api/client";
 import { useAppStore } from "../store/useAppStore";
 import type { DocumentItem } from "../shared/types";
@@ -20,6 +21,7 @@ import { DocumentsPanel } from "./DocumentsPanel";
 
 const getMock = vi.mocked(api.GET);
 const postMock = vi.mocked(api.POST);
+const loadContainersMock = vi.mocked(loadContainers);
 
 const invoiceDocument: DocumentItem = {
   document_type: "invoice",
@@ -63,6 +65,7 @@ describe("DocumentsPanel — поиск и повторная печать (issu
   beforeEach(async () => {
     getMock.mockReset();
     postMock.mockReset();
+    loadContainersMock.mockReset().mockResolvedValue(undefined);
     getMock.mockResolvedValue({
       data: { total: 1, items: [invoiceDocument] },
       error: undefined,
@@ -168,6 +171,12 @@ describe("DocumentsPanel — поиск и повторная печать (issu
       invoice_id: 13,
       number: "8300000000000013",
     };
+    const draftNumber = "8290000000000001";
+    const draftInvoice = {
+      ...invoiceDocument,
+      invoice_id: 14,
+      number: draftNumber,
+    };
     let resolvePrint!: (value: { data: string; error?: undefined }) => void;
     const delayedPrint = new Promise<{ data: string; error?: undefined }>((resolve) => {
       resolvePrint = resolve;
@@ -179,7 +188,9 @@ describe("DocumentsPanel — поиск и повторная печать (issu
       return {
         data: query.q === currentInvoice.number
           ? { total: 1, items: [currentInvoice] }
-          : { total: 1, items: [invoiceDocument] },
+          : query.q === draftNumber
+            ? { total: 1, items: [draftInvoice] }
+            : { total: 1, items: [invoiceDocument] },
         error: undefined,
       };
     });
@@ -193,8 +204,10 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     ));
     await act(async () => findButton(host, "Найти").click());
     await settle();
-    expect(host.textContent).toContain(currentInvoice.number);
-    expect(host.textContent).not.toContain(invoiceDocument.number);
+    await act(async () => setInputValue(
+      findInput(host, "ШИ ёмкости или номер накладной"),
+      draftNumber,
+    ));
 
     await act(async () => {
       resolvePrint({
@@ -209,8 +222,11 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     expect(lastSearch?.[1]).toMatchObject({
       params: { query: { q: currentInvoice.number, limit: 50, offset: 0 } },
     });
-    expect(host.textContent).toContain(currentInvoice.number);
-    expect(host.textContent).not.toContain(invoiceDocument.number);
+    expect(findInput(host, "ШИ ёмкости или номер накладной").value).toBe(draftNumber);
+    const results = host.querySelector(".documents-grid")?.textContent ?? "";
+    expect(results).toContain(currentInvoice.number);
+    expect(results).not.toContain(invoiceDocument.number);
+    expect(results).not.toContain(draftNumber);
   });
 
   it("загружает следующую страницу с теми же фильтрами", async () => {
@@ -339,35 +355,54 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     expect(host.textContent).not.toContain("Документы не найдены");
   });
 
-  it("после формирования ф.23а сохраняет отправленный поиск при черновом ШИ", async () => {
-    // Scenario: поиск по реквизитам — черновое поле без submit не меняет выдачу после печати.
+  it.each([
+    { name: "первичной печати ф.23а", action: "invoice" },
+    { name: "первичной печати ярлыка", action: "label" },
+    { name: "первичной печати ф.16", action: "f16" },
+    { name: "автообновления документов", action: "effect" },
+  ] as const)("после $name сохраняет отправленный поиск при черновом ШИ", async ({ action }) => {
+    // Scenario: поиск по реквизитам — обновление не применяет черновое поле без submit.
     const submittedNumber = "830000000000";
     const draftNumber = "8290000000000001";
-    const nextInvoice = {
-      ...invoiceDocument,
-      invoice_id: 13,
-      number: "8300000000000013",
-    };
-    const draftInvoice = {
-      ...invoiceDocument,
+    const documentType = action === "label" ? "label" : action === "f16" ? "f16" : "invoice";
+    const firstPageDocument: DocumentItem = documentType === "invoice"
+      ? invoiceDocument
+      : {
+        document_type: documentType,
+        container_id: 101,
+        container_kind: documentType === "f16" ? "группа РПО" : "ящик",
+        barcode: "8290000000000101",
+        direction: "Москва 101000",
+        status: "closed",
+        label_printed: false,
+        formed_at: "2026-11-30T12:00:00Z",
+      };
+    const secondPageDocument: DocumentItem = documentType === "invoice"
+      ? { ...invoiceDocument, invoice_id: 13, number: "8300000000000013" }
+      : { ...firstPageDocument, container_id: 102, barcode: "8290000000000102" };
+    const draftDocument: DocumentItem = {
+      ...secondPageDocument,
       invoice_id: 14,
+      container_id: 103,
       number: draftNumber,
+      barcode: draftNumber,
     };
     getMock.mockClear();
     getMock.mockImplementation(async (path: string, options?: unknown) => {
       if (path !== "/api/documents") throw new Error("Неожиданный запрос");
-      const { query } = (options as { params: { query: { q?: string } } }).params;
+      const { query } = (options as {
+        params: { query: { q?: string; offset?: number } };
+      }).params;
       return {
         data: query.q === draftNumber
-          ? { total: 1, items: [draftInvoice] }
-          : { total: 2, items: [invoiceDocument, nextInvoice] },
+          ? { total: 1, items: [draftDocument] }
+          : {
+            total: 51,
+            items: [query.offset === 50 ? secondPageDocument : firstPageDocument],
+          },
         error: undefined,
       };
     });
-    postMock.mockResolvedValue({
-      data: "<html><head><title>Накладная ф.23а</title></head><body>сохранено</body></html>",
-      error: undefined,
-    } as never);
 
     await act(async () => setInputValue(
       findInput(host, "ШИ ёмкости или номер накладной"),
@@ -375,22 +410,53 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     ));
     await act(async () => findButton(host, "Найти").click());
     await settle();
+    await act(async () => findButton(host, "Вперёд").click());
+    await settle();
+    expect(host.textContent).toContain("Показано: 51–51 из 51");
     await act(async () => setInputValue(
       findInput(host, "ШИ ёмкости или номер накладной"),
       draftNumber,
     ));
-    await act(async () => findButton(host, "Накладная ф.23а (вся исходящая почта)").click());
-    await settle();
-    await act(async () => findButton(host, "Закрыть").click());
+    const actionStart = getMock.mock.calls.length;
 
-    const lastSearch = (getMock.mock.calls as unknown as Array<[string, unknown?]>).at(-1);
-    expect(lastSearch?.[1]).toMatchObject({
-      params: { query: { q: submittedNumber, limit: 50, offset: 0 } },
-    });
+    if (action === "effect") {
+      await act(async () => useAppStore.getState().setActiveModule("containers"));
+      await settle();
+      await act(async () => useAppStore.getState().setActiveModule("documents"));
+      await settle();
+    } else {
+      if (action === "label") {
+        loadContainersMock.mockImplementation(async () => {
+          useAppStore.getState().setContainers([]);
+        });
+      }
+      postMock.mockResolvedValue({
+        data: "<html><head><title>Документ</title></head><body>сохранено</body></html>",
+        error: undefined,
+      } as never);
+      const buttonLabel = action === "invoice"
+        ? "Накладная ф.23а (вся исходящая почта)"
+        : action === "label" ? "Печать ярлыка" : "Печать ф.16";
+      await act(async () => findButton(host, buttonLabel).click());
+      await settle();
+      await settle();
+      await act(async () => findButton(host, "Закрыть").click());
+    }
+
+    const refreshSearches = (getMock.mock.calls.slice(actionStart) as unknown as Array<[
+      string,
+      unknown?,
+    ]>).filter(([path]) => path === "/api/documents");
+    expect(refreshSearches.length).toBeGreaterThan(0);
+    for (const [, options] of refreshSearches) {
+      expect(options).toMatchObject({
+        params: { query: { q: submittedNumber, limit: 50, offset: 50 } },
+      });
+    }
     expect(findInput(host, "ШИ ёмкости или номер накладной").value).toBe(draftNumber);
     const results = host.querySelector(".documents-grid")?.textContent ?? "";
-    expect(results).toContain(invoiceDocument.number);
-    expect(results).toContain(nextInvoice.number);
+    const secondPageIdentifier = secondPageDocument.number ?? secondPageDocument.barcode ?? "";
+    expect(results).toContain(secondPageIdentifier);
     expect(results).not.toContain(draftNumber);
   });
 });

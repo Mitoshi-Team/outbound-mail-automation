@@ -387,7 +387,7 @@ export function DocumentsPanel() {
   // Панели остаются смонтированными при смене шага: при входе в документы и
   // после изменения ёмкостей выдача перечитывается из API, не из store.
   useEffect(() => {
-    void performSearch(filtersRef.current, offsetRef.current);
+    void performSearch(submittedFiltersRef.current, offsetRef.current);
   }, [activeModule, containers]);
 
   const showPrintResult = (
