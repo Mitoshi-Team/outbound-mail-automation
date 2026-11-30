@@ -47,6 +47,7 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
 async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationResult:
     """Идемпотентная миграция: новые колонки, бэкфилл ШИ, разбор дублей групп
     РПО и уникальный индекс инварианта (RS-012)."""
+    from app.models import OutgoingInvoice
     from app.routers.containers import generate_container_barcode
     from app.routers.dispatch_plan import demo_index
 
@@ -64,6 +65,17 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
             return columns, tables
 
         existing, all_tables = await conn.run_sync(_existing)
+
+        # Issue #32: накладные раньше не сохранялись, поэтому история создаётся
+        # пустой. Снимки прошлых печатей восстановить невозможно — бэкфилл был бы
+        # фиктивным; существующие ёмкости и вложения не изменяются.
+        if "outgoing_invoices" not in all_tables:
+            def _create_invoice_history(sync_conn) -> None:
+                OutgoingInvoice.__table__.create(sync_conn, checkfirst=True)
+
+            await conn.run_sync(_create_invoice_history)
+            all_tables.add("outgoing_invoices")
+
         for table, column, ddl in _COLUMNS_TO_ADD:
             # Миграция патчит только существующие таблицы — новые создаёт create_all
             if table in existing and column not in existing[table]:

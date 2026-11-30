@@ -1,73 +1,106 @@
 import { useEffect, useRef, useState } from "react";
 
 import { loadContainers } from "../containers/containerActions";
-import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS } from "../shared/constants";
+import { CONTAINER_STATUS } from "../shared/constants";
 import { t } from "../shared/i18n";
-import type { Container } from "../shared/types";
+import type { DocumentItem } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
-import { Button, Modal, StatusChip, WarningBanner } from "../ui";
+import { Button, Input, Modal, SearchBar, StatusChip, WarningBanner } from "../ui";
 import {
   documentTitleFromHtml,
-  loadOutgoingInvoice,
   printContainerLabel,
   printF16,
+  printOutgoingInvoice,
   reprintContainerLabel,
   reprintF16,
+  reprintOutgoingInvoice,
+  searchDocuments,
+  type PrintResult,
 } from "./documentActions";
 import { applyPageTitle } from "./pageTitle";
 import "./documents.css";
 
 type Preview = { title: string; html: string; docTitle: string };
 
+export type DocumentFilters = {
+  q: string;
+  date_from: string;
+  date_to: string;
+  direction: string;
+};
+
+const EMPTY_FILTERS: DocumentFilters = { q: "", date_from: "", date_to: "", direction: "" };
+
 /** Цель печати: что повторять при сбое (SC-008 — документ не теряется). */
 export type PrintTarget =
   | { kind: "label"; containerId: number; reprint: boolean }
   | { kind: "f16"; containerId: number; reprint: boolean }
-  | { kind: "invoice" };
+  | { kind: "invoice"; invoiceId: number | null };
 
 export type PrintError = { message: string; target: PrintTarget };
 
 type DocumentsViewProps = {
-  closed: Container[];
-  rpoGroups: Container[];
+  items: DocumentItem[];
+  total: number;
+  filters: DocumentFilters;
+  isLoading: boolean;
+  loadError: string | null;
   preview: Preview | null;
   printError: PrintError | null;
-  onPrintLabel: (containerId: number, reprint: boolean) => void;
-  onPrintF16: (containerId: number, reprint: boolean) => void;
+  onFiltersChange: (filters: DocumentFilters) => void;
+  onSearch: () => void;
+  onClearQuery: () => void;
+  onResetFilters: () => void;
+  onOpenDocument: (item: DocumentItem) => void;
+  onPrintDocument: (item: DocumentItem, reprint: boolean) => void;
   onPrintInvoice: () => void;
   onRetry: () => void;
   onClosePreview: () => void;
 };
 
-/**
- * Разметка панели документов (способность 3, change 11-labels-invoice):
- * печать ярлыков закрытых ёмкостей и накладной ф.23а, PDF-превью в Modal,
- * ошибка печати → предупреждение с кнопкой «Повторить печать» (SC-008).
- * Выделена от store-обёртки — рендерится из пропсов (тестируемость).
- */
+function documentTitle(item: DocumentItem): string {
+  if (item.document_type === "invoice") {
+    return `${t("documents.invoiceKind")} · ${item.number ?? item.invoice_id ?? "—"}`;
+  }
+  const kind = item.document_type === "f16"
+    ? t("documents.f16Kind")
+    : t("documents.labelKind");
+  return `${kind} · ${item.barcode ?? item.container_id ?? "—"}`;
+}
+
+function formatDocumentDate(value: string): string {
+  return new Date(value).toLocaleString("ru-RU");
+}
+
+/** Разметка поиска, карточек документов и PDF-превью (SC-006/SC-007/SC-008). */
 export function DocumentsView({
-  closed,
-  rpoGroups,
+  items,
+  total,
+  filters,
+  isLoading,
+  loadError,
   preview,
   printError,
-  onPrintLabel,
-  onPrintF16,
+  onFiltersChange,
+  onSearch,
+  onClearQuery,
+  onResetFilters,
+  onOpenDocument,
+  onPrintDocument,
   onPrintInvoice,
   onRetry,
   onClosePreview,
 }: DocumentsViewProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const hasFilters = Object.values(filters).some((value) => value.length > 0);
 
-  // Имя файла при «Сохранить как PDF» (issue #21): браузер берёт его из титула
-  // страницы, а не iframe — пока превью открыто, титул вкладки = титул формы
-  // (ШИ/дата из <title> HTML бэкенда), при закрытии — восстановление
+  // Имя файла при «Сохранить как PDF»: титул вкладки совпадает с титулом формы.
   useEffect(() => {
     if (!preview?.docTitle) return undefined;
     return applyPageTitle(document, preview.docTitle);
   }, [preview]);
 
   const printPreview = () => {
-    // PDF-превью (BR-011): печать iframe средствами браузера («Сохранить как PDF»)
     frameRef.current?.contentWindow?.print();
   };
 
@@ -79,6 +112,62 @@ export function DocumentsView({
           {t("documents.printInvoice")}
         </Button>
       </div>
+
+      <div className="documents-search" aria-label={t("documents.searchTitle")}>
+        <SearchBar
+          value={filters.q}
+          onChange={(q) => onFiltersChange({ ...filters, q })}
+          onSubmit={onSearch}
+          onClear={onClearQuery}
+          placeholder={t("documents.searchPlaceholder")}
+          submitLabel={t("documents.search")}
+          loadingLabel={t("documents.searching")}
+          clearLabel={t("documents.clear")}
+          isLoading={isLoading}
+          autoFocus={false}
+        />
+        <div className="documents-search__filters">
+          <label>
+            <span>{t("documents.dateFrom")}</span>
+            <Input
+              type="date"
+              aria-label={t("documents.dateFrom")}
+              value={filters.date_from}
+              onChange={(event) => onFiltersChange({ ...filters, date_from: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>{t("documents.dateTo")}</span>
+            <Input
+              type="date"
+              aria-label={t("documents.dateTo")}
+              value={filters.date_to}
+              onChange={(event) => onFiltersChange({ ...filters, date_to: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>{t("documents.directionFilter")}</span>
+            <Input
+              aria-label={t("documents.directionFilter")}
+              value={filters.direction}
+              onChange={(event) => onFiltersChange({ ...filters, direction: event.target.value })}
+              placeholder={t("documents.directionPlaceholder")}
+            />
+          </label>
+          {hasFilters && (
+            <Button type="button" variant="secondary" onClick={onResetFilters}>
+              {t("documents.resetFilters")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {loadError && (
+        <WarningBanner tone="error">
+          <div>{t("documents.loadError")}: {loadError}</div>
+          <div><Button type="button" onClick={onSearch}>{t("documents.retrySearch")}</Button></div>
+        </WarningBanner>
+      )}
 
       {printError && (
         <WarningBanner tone="error">
@@ -96,50 +185,86 @@ export function DocumentsView({
         </WarningBanner>
       )}
 
-      {rpoGroups.length > 0 && (
-        <section aria-label={t("documents.f16GroupTitle")}>
-          <h3>{t("documents.f16GroupTitle")}</h3>
-          <div className="documents-grid">
-            {rpoGroups.map((g) => (
-              <div className="document-card" key={g.id}>
-                <div className="document-card__title">
-                  №{g.id} · {g.container_kind}
-                </div>
-                <div className="document-card__note">{g.direction ?? t("dispatch.required")}</div>
-                <div className="document-card__actions">
-                  <Button type="button" disabled={!g.direction || !g.destination_index || !g.delivery_method} onClick={() => onPrintF16(g.id, false)}>
-                    {t("documents.printF16")}
-                  </Button>
-                  <Button type="button" variant="secondary" disabled={!g.direction || !g.destination_index || !g.delivery_method} onClick={() => onPrintF16(g.id, true)}>
-                    {t("documents.reprintF16")}
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <div className="documents-results-heading">
+        <h3>{t("documents.resultsTitle")}</h3>
+        {!isLoading && !loadError && <span>{t("documents.resultsCount")}: {total}</span>}
+      </div>
 
-      {closed.length === 0 ? (
-        <p>{t("documents.empty")}</p>
+      {isLoading ? (
+        <p>{t("documents.searching")}</p>
+      ) : items.length === 0 ? (
+        <p>{t("documents.notFound")}</p>
       ) : (
         <div className="documents-grid">
-          {closed.map((c) => (
-            <div className="document-card" key={c.id}>
-              <div className="document-card__title">
-                №{c.id} · {c.container_kind}
-              </div>
-              <div className="document-card__note">
-                {c.direction ?? t("documents.noDirection")}
-              </div>
-              <div className="document-card__actions">
-                <StatusChip status={c.label_printed ? t("documents.labelPrinted") : t("documents.labelNotPrinted")} />
-                <Button type="button" onClick={() => onPrintLabel(c.id, c.label_printed)}>
-                  {c.label_printed ? t("documents.reprintLabel") : t("documents.printLabel")}
-                </Button>
-              </div>
-            </div>
-          ))}
+          {items.map((item) => {
+            const key = item.document_type === "invoice"
+              ? `invoice-${item.invoice_id ?? item.number ?? ""}`
+              : `${item.document_type}-${item.container_id ?? item.barcode ?? ""}`;
+            const directionRequired = item.document_type === "f16" && !item.direction;
+            const closeRequired = item.document_type === "label"
+              && !item.label_printed
+              && item.status !== CONTAINER_STATUS.CLOSED;
+            return (
+              <article className="document-card" key={key}>
+                <div className="document-card__title">{documentTitle(item)}</div>
+                {item.container_kind && <div className="document-card__note">{item.container_kind}</div>}
+                <div className="document-card__note">
+                  {item.direction ?? t("documents.noDirection")}
+                </div>
+                <div className="document-card__note">
+                  {item.formed_at
+                    ? `${t("documents.formedAt")}: ${formatDocumentDate(item.formed_at)}`
+                    : t("documents.notFormed")}
+                </div>
+                {closeRequired && (
+                  <div className="document-card__note">{t("documents.closedRequired")}</div>
+                )}
+                <div className="document-card__actions">
+                  {item.document_type === "label" && (
+                    <StatusChip status={item.label_printed
+                      ? t("documents.labelPrinted")
+                      : t("documents.labelNotPrinted")}
+                    />
+                  )}
+                  {item.document_type === "invoice" && (
+                    <StatusChip status={t("documents.invoiceSaved")} />
+                  )}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={directionRequired}
+                    onClick={() => onOpenDocument(item)}
+                  >
+                    {t("documents.open")}
+                  </Button>
+                  {item.document_type === "f16" && (
+                    <Button
+                      type="button"
+                      disabled={directionRequired}
+                      onClick={() => onPrintDocument(item, false)}
+                    >
+                      {t("documents.printF16")}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant={item.document_type === "f16" ? "secondary" : "primary"}
+                    disabled={directionRequired || closeRequired}
+                    onClick={() => onPrintDocument(
+                      item,
+                      item.document_type !== "label" || item.label_printed,
+                    )}
+                  >
+                    {item.document_type === "label"
+                      ? item.label_printed
+                        ? t("documents.reprintLabel")
+                        : t("documents.printLabel")
+                      : t("documents.reprint")}
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -169,88 +294,153 @@ export function DocumentsView({
   );
 }
 
-/**
- * Store-обёртка панели: ёмкости — из store (данные способности 2), состояние
- * печати — локальное; действия документа — из documentActions (контракт API).
- */
+/** Панель работает с API документов; store — сигнал синхронизации после операций с ёмкостями. */
 export function DocumentsPanel() {
-  const containers = useAppStore((s) => s.containers);
-  const closed = containers.filter(
-    (c) => c.status === CONTAINER_STATUS.CLOSED && c.container_kind !== CONTAINER_KIND_RPO_GROUP,
-  );
-  // Группа РПО уезжает открытой (BR-004) — ф.16 доступна и без закрытия
-  const rpoGroups = containers.filter((c) => c.container_kind === CONTAINER_KIND_RPO_GROUP);
-
+  const containers = useAppStore((state) => state.containers);
+  const activeModule = useAppStore((state) => state.activeModule);
+  const [filters, setFilters] = useState<DocumentFilters>(EMPTY_FILTERS);
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const [items, setItems] = useState<DocumentItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [printError, setPrintError] = useState<PrintError | null>(null);
+  const searchSequence = useRef(0);
+
+  const performSearch = async (nextFilters: DocumentFilters) => {
+    // RS-014: входные реквизиты зафиксированы до первого await.
+    const requestedFilters = { ...nextFilters };
+    const requestId = ++searchSequence.current;
+    if (requestedFilters.date_from && requestedFilters.date_to
+      && requestedFilters.date_from > requestedFilters.date_to) {
+      setIsLoading(false);
+      setLoadError(t("documents.invalidDateRange"));
+      return;
+    }
+    setIsLoading(true);
+    setLoadError(null);
+    const result = await searchDocuments(requestedFilters);
+    if (requestId !== searchSequence.current) return;
+    setIsLoading(false);
+    if (result.ok) {
+      setItems(result.items);
+      setTotal(result.total);
+      return;
+    }
+    setLoadError(result.error);
+  };
+
+  // Панели остаются смонтированными при смене шага: при входе в документы и
+  // после изменения ёмкостей выдача перечитывается из API, не из store.
+  useEffect(() => {
+    void performSearch(filtersRef.current);
+  }, [activeModule, containers]);
+
+  const showPrintResult = (
+    result: PrintResult,
+    target: PrintTarget,
+    title: string,
+  ): boolean => {
+    if (result.ok) {
+      setPrintError(null);
+      setPreview({
+        title,
+        html: result.html,
+        docTitle: documentTitleFromHtml(result.html),
+      });
+      return true;
+    }
+    setPrintError({ message: result.error, target });
+    return false;
+  };
 
   const printLabel = async (containerId: number, reprint: boolean) => {
+    const requestedFilters = { ...filtersRef.current };
     const result = reprint
       ? await reprintContainerLabel(containerId)
       : await printContainerLabel(containerId);
-    if (result.ok) {
-      setPrintError(null);
-      setPreview({
-        title: t("documents.labelPreviewTitle"),
-        html: result.html,
-        docTitle: documentTitleFromHtml(result.html),
-      });
-      if (!reprint) {
-        // Флаг «ярлык напечатан» — в контейнерах: кнопка сменится на «Повторная печать».
-        // loadContainers — действие-синхронизатор store ёмкостей (контракт через store)
-        await loadContainers();
-      }
-      return;
+    const printed = showPrintResult(
+      result,
+      { kind: "label", containerId, reprint },
+      t("documents.labelPreviewTitle"),
+    );
+    if (printed && !reprint) {
+      // RS-020: успешная печать сохраняется, даже если последующее обновление не удалось.
+      await loadContainers();
+      await performSearch(requestedFilters);
     }
-    setPrintError({ message: result.error, target: { kind: "label", containerId, reprint } });
   };
 
   const printF16Doc = async (containerId: number, reprint: boolean) => {
+    const requestedFilters = { ...filtersRef.current };
     const result = reprint ? await reprintF16(containerId) : await printF16(containerId);
-    if (result.ok) {
-      setPrintError(null);
-      setPreview({
-        title: t("documents.f16PreviewTitle"),
-        html: result.html,
-        docTitle: documentTitleFromHtml(result.html),
-      });
-      return;
-    }
-    setPrintError({ message: result.error, target: { kind: "f16", containerId, reprint } });
+    const printed = showPrintResult(
+      result,
+      { kind: "f16", containerId, reprint },
+      t("documents.f16PreviewTitle"),
+    );
+    if (printed && !reprint) await performSearch(requestedFilters);
   };
 
-  const printInvoice = async () => {
-    const result = await loadOutgoingInvoice();
-    if (result.ok) {
-      setPrintError(null);
-      setPreview({
-        title: t("documents.invoicePreviewTitle"),
-        html: result.html,
-        docTitle: documentTitleFromHtml(result.html),
-      });
-      return;
+  const printInvoice = async (invoiceId: number | null) => {
+    const requestedFilters = { ...filtersRef.current };
+    const result = invoiceId === null
+      ? await printOutgoingInvoice()
+      : await reprintOutgoingInvoice(invoiceId);
+    const printed = showPrintResult(
+      result,
+      { kind: "invoice", invoiceId },
+      t("documents.invoicePreviewTitle"),
+    );
+    if (printed && invoiceId === null) await performSearch(requestedFilters);
+  };
+
+  const printDocument = (item: DocumentItem, reprint: boolean) => {
+    if (item.document_type === "invoice") {
+      if (item.invoice_id != null) void printInvoice(item.invoice_id);
+    } else if (item.container_id != null) {
+      if (item.document_type === "f16") void printF16Doc(item.container_id, reprint);
+      else void printLabel(item.container_id, reprint);
     }
-    setPrintError({ message: result.error, target: { kind: "invoice" } });
   };
 
   const retryPrint = () => {
-    // SC-008: повторяет ровно последнюю неудачную попытку
     if (!printError) return;
     const target = printError.target;
-    if (target.kind === "invoice") void printInvoice();
+    if (target.kind === "invoice") void printInvoice(target.invoiceId);
     else if (target.kind === "f16") void printF16Doc(target.containerId, target.reprint);
     else void printLabel(target.containerId, target.reprint);
   };
 
+  const updateFilters = (nextFilters: DocumentFilters) => setFilters(nextFilters);
+  const resetFilters = () => {
+    setFilters(EMPTY_FILTERS);
+    void performSearch(EMPTY_FILTERS);
+  };
+  const clearQuery = () => {
+    const nextFilters = { ...filtersRef.current, q: "" };
+    setFilters(nextFilters);
+    void performSearch(nextFilters);
+  };
+
   return (
     <DocumentsView
-      closed={closed}
-      rpoGroups={rpoGroups}
+      items={items}
+      total={total}
+      filters={filters}
+      isLoading={isLoading}
+      loadError={loadError}
       preview={preview}
       printError={printError}
-      onPrintLabel={(id, reprint) => void printLabel(id, reprint)}
-      onPrintF16={(id, reprint) => void printF16Doc(id, reprint)}
-      onPrintInvoice={() => void printInvoice()}
+      onFiltersChange={updateFilters}
+      onSearch={() => void performSearch(filters)}
+      onClearQuery={clearQuery}
+      onResetFilters={resetFilters}
+      onOpenDocument={(item) => printDocument(item, true)}
+      onPrintDocument={printDocument}
+      onPrintInvoice={() => void printInvoice(null)}
       onRetry={retryPrint}
       onClosePreview={() => setPreview(null)}
     />

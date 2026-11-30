@@ -13,19 +13,23 @@ iframe и печатает средствами браузера (PDF). Перв
 Для группы РПО вместо ярлыка печатается накладная ф.16 (BR-004, SC-010).
 """
 
+import hashlib
+import json
+
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from typing import NamedTuple, Sequence
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import get_session
 from app.marks import container_marks
-from app.models import Container, ContainerItem, Shipment
+from app.models import Container, ContainerItem, OutgoingInvoice, Shipment
 from app.reference import RPO_GROUP_KIND, canonical_category, is_ems_mail_kind
 from app.rendering import (
     InvoiceColumn,
@@ -44,6 +48,13 @@ router = APIRouter(prefix="/api/documents", tags=["3. Документы и вы
 # Тест подменяет его барьером «оба POST прочитали label_formed_at = NULL».
 async def _after_container_loaded(container_id: int) -> None:
     return None
+
+
+# Аналогичная точка синхронизации для гонки сохранения одинаковой ф.23а:
+# оба POST уже выполнили SELECT по snapshot_hash, но INSERT ещё не начался.
+async def _after_invoice_snapshot_checked(snapshot_hash: str) -> None:
+    return None
+
 
 SHIPMENT_KIND_UNDEFINED = "вид не определён"
 
@@ -199,23 +210,98 @@ async def _load_label_context(
 
 
 @router.get("", response_model=DocumentsListOut)
-async def list_documents(session: AsyncSession = Depends(get_session)) -> DocumentsListOut:
-    """Поиск ранее сформированных документов: список ёмкостей с признаком печати ярлыка."""
-    containers = (
-        (await session.execute(select(Container).order_by(Container.id))).scalars().all()
-    )
-    return DocumentsListOut(
-        total=len(containers),
-        items=[
+async def list_documents(
+    q: str | None = Query(default=None, max_length=255),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    direction: str | None = Query(default=None, max_length=255),
+    session: AsyncSession = Depends(get_session),
+) -> DocumentsListOut:
+    """Поиск ёмкостей, их печатных форм и сохранённых ф.23а (SC-006/SC-007).
+
+    Фильтры комбинируются по AND. Даты включают начало и конец календарного дня;
+    ёмкости без первичной печати имеют formed_at=NULL и в дату не попадают.
+    Поиск без совпадений — штатный ответ 200 с пустой выдачей.
+    """
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=422,
+            detail="Дата начала поиска не может быть позже даты окончания",
+        )
+    normalized_query = q.strip().casefold() if q else ""
+    normalized_direction = direction.strip().casefold() if direction else ""
+
+    def matches(
+        *,
+        identifier: str | None,
+        document_direction: str | None,
+        formed_at: datetime | None,
+    ) -> bool:
+        if normalized_query and normalized_query not in (identifier or "").casefold():
+            return False
+        if (
+            normalized_direction
+            and normalized_direction not in (document_direction or "").casefold()
+        ):
+            return False
+        if date_from is not None and (formed_at is None or formed_at.date() < date_from):
+            return False
+        if date_to is not None and (formed_at is None or formed_at.date() > date_to):
+            return False
+        return True
+
+    containers = (await session.execute(select(Container))).scalars().all()
+    invoices = (await session.execute(select(OutgoingInvoice))).scalars().all()
+    items: list[DocumentItemOut] = []
+    for container in containers:
+        if not matches(
+            identifier=container.barcode,
+            document_direction=container.direction,
+            formed_at=container.label_formed_at,
+        ):
+            continue
+        items.append(
             DocumentItemOut(
-                container_id=c.id,
-                container_kind=c.container_kind,
-                status=c.status,
-                label_printed=bool(c.label_printed),
+                document_type=(
+                    "f16" if container.container_kind == RPO_GROUP_KIND else "label"
+                ),
+                container_id=container.id,
+                container_kind=container.container_kind,
+                status=container.status,
+                label_printed=bool(container.label_printed),
+                barcode=container.barcode,
+                direction=container.direction,
+                formed_at=container.label_formed_at,
             )
-            for c in containers
-        ],
+        )
+    for invoice in invoices:
+        if not matches(
+            identifier=invoice.number,
+            document_direction=invoice.trip_destination,
+            formed_at=invoice.formed_at,
+        ):
+            continue
+        items.append(
+            DocumentItemOut(
+                document_type="invoice",
+                status="printed",
+                invoice_id=invoice.id,
+                number=invoice.number,
+                direction=invoice.trip_destination,
+                formed_at=invoice.formed_at,
+            )
+        )
+
+    # Сначала стабильно сортируем по ID, затем по дате: самые свежие документы
+    # в начале, ещё не напечатанные ёмкости (NULL) — в конце выдачи.
+    items.sort(
+        key=lambda item: item.container_id
+        if item.container_id is not None
+        else item.invoice_id or 0,
+        reverse=True,
     )
+    items.sort(key=lambda item: item.formed_at or datetime.min, reverse=True)
+    return DocumentsListOut(total=len(items), items=items)
 
 
 @router.post("/containers/{container_id}/label", response_class=HTMLResponse)
@@ -359,9 +445,10 @@ async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_ses
     )
 
 
-@router.get("/outgoing-invoice", response_class=HTMLResponse)
-async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTMLResponse:
-    """Накладная ф.23а на сформированную почту с адресатом рейса и сводными количествами (BR-010/029)."""
+async def _outgoing_invoice_content(
+    session: AsyncSession,
+) -> tuple[list[InvoiceColumn], str]:
+    """Текущие количества и адресат ф.23а; запись истории здесь не выполняется."""
     # BR-029: физическая ёмкость сформирована, когда напечатан её ярлык;
     # открытие и сброс ярлыка после возврата исключают её из накладной. Группы
     # РПО не имеют ярлыков и учитываются всегда, включая открытые.
@@ -433,7 +520,117 @@ async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTML
 
     columns = outgoing_invoice_columns(invoice_containers, open_shipments)
     settings = get_settings()
-    return HTMLResponse(render_invoice_html(
+    trip_destination = (
+        f"{settings.trip_destination_index} {settings.trip_destination_name}"
+    )
+    return columns, trip_destination
+
+
+INVOICE_NUMBER_PREFIX = "83"
+INVOICE_NUMBER_ID_DIGITS = 14
+
+
+def _render_saved_invoice(invoice: OutgoingInvoice, *, reprint: bool) -> str:
+    """Печать из неизменяемого снимка, без перечитывания текущего состава (SC-007)."""
+    snapshot = json.loads(invoice.snapshot_json)
+    columns = [
+        InvoiceColumn(
+            title=column["title"],
+            count=column["count"],
+            weight_g=column["weight_g"],
+        )
+        for column in snapshot["columns"]
+    ]
+    return render_invoice_html(
         columns=columns,
-        trip_destination=f"{settings.trip_destination_index} {settings.trip_destination_name}",
-    ))
+        trip_destination=snapshot["trip_destination"],
+        formed_at=invoice.formed_at,
+        invoice_number=invoice.number,
+        reprint=reprint,
+    )
+
+
+async def _save_outgoing_invoice(
+    session: AsyncSession,
+    *,
+    columns: Sequence[InvoiceColumn],
+    trip_destination: str,
+) -> OutgoingInvoice:
+    """Сохранить версию один раз для одинакового состава, включая гонку (RS-012)."""
+    snapshot = {
+        "columns": [
+            {"title": column.title, "count": column.count, "weight_g": column.weight_g}
+            for column in columns
+        ],
+        "trip_destination": trip_destination,
+    }
+    snapshot_json = json.dumps(
+        snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    snapshot_hash = hashlib.sha256(snapshot_json.encode()).hexdigest()
+    existing = (
+        await session.execute(
+            select(OutgoingInvoice).where(OutgoingInvoice.snapshot_hash == snapshot_hash)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing
+    await _after_invoice_snapshot_checked(snapshot_hash)
+
+    invoice = OutgoingInvoice(
+        formed_at=datetime.now(),
+        trip_destination=trip_destination,
+        snapshot_json=snapshot_json,
+        snapshot_hash=snapshot_hash,
+    )
+    session.add(invoice)
+    try:
+        await session.flush()
+        invoice.number = (
+            f"{INVOICE_NUMBER_PREFIX}{invoice.id:0{INVOICE_NUMBER_ID_DIGITS}d}"
+        )
+        await session.commit()
+    except IntegrityError:
+        # Другой запрос мог успешно сохранить тот же снимок между SELECT и INSERT.
+        await session.rollback()
+        existing = (
+            await session.execute(
+                select(OutgoingInvoice).where(OutgoingInvoice.snapshot_hash == snapshot_hash)
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            raise
+        return existing
+    return invoice
+
+
+@router.get("/outgoing-invoice", response_class=HTMLResponse)
+async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTMLResponse:
+    """Live-preview текущей ф.23а; совместимый GET не создаёт запись истории."""
+    columns, trip_destination = await _outgoing_invoice_content(session)
+    return HTMLResponse(
+        render_invoice_html(columns=columns, trip_destination=trip_destination)
+    )
+
+
+@router.post("/outgoing-invoice", response_class=HTMLResponse)
+async def print_outgoing_invoice(
+    session: AsyncSession = Depends(get_session),
+) -> HTMLResponse:
+    """Первичная печать фиксирует дату, номер и содержимое накладной (SC-007)."""
+    columns, trip_destination = await _outgoing_invoice_content(session)
+    invoice = await _save_outgoing_invoice(
+        session, columns=columns, trip_destination=trip_destination
+    )
+    return HTMLResponse(_render_saved_invoice(invoice, reprint=False))
+
+
+@router.get("/outgoing-invoice/{invoice_id}", response_class=HTMLResponse)
+async def reprint_outgoing_invoice(
+    invoice_id: int, session: AsyncSession = Depends(get_session)
+) -> HTMLResponse:
+    """Повторная печать выбранной версии с водяным знаком (BR-016, SC-007)."""
+    invoice = await session.get(OutgoingInvoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Накладная не найдена")
+    return HTMLResponse(_render_saved_invoice(invoice, reprint=True))

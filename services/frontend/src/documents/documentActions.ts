@@ -1,12 +1,23 @@
 import { api } from "../shared/api/client";
 import { extractDetail } from "../shared/api/extractDetail";
+import type { DocumentItem } from "../shared/types";
 
 // Действия способности «Документы и вывоз» (спека: openspec/specs/documents).
 // Печатные формы — HTML от бэкенда (BR-011): превью в Modal, печать средствами
-// браузера даёт PDF. Результат возвращается компоненте: состояние печати —
-// локальный UI-статус панели, в store — только ёмкости (граница способностей).
+// браузера даёт PDF. Состояние поиска и печати локально для панели документов.
 
 export type PrintResult = { ok: true; html: string } | { ok: false; error: string };
+
+export type DocumentSearchFilters = {
+  q?: string;
+  date_from?: string;
+  date_to?: string;
+  direction?: string;
+};
+
+export type DocumentSearchResult =
+  | { ok: true; total: number; items: DocumentItem[] }
+  | { ok: false; error: string };
 
 type RawResponse = { data?: unknown; error?: unknown };
 
@@ -44,6 +55,30 @@ async function toPrintResult(call: () => Promise<RawResponse>): Promise<PrintRes
   }
 }
 
+/** Поиск документов по реквизитам; пустая выдача — успешный результат (SC-006/SC-007). */
+export async function searchDocuments(
+  filters: DocumentSearchFilters,
+): Promise<DocumentSearchResult> {
+  try {
+    const { data, error } = await api.GET("/api/documents", {
+      params: {
+        query: {
+          q: filters.q?.trim() || undefined,
+          date_from: filters.date_from || undefined,
+          date_to: filters.date_to || undefined,
+          direction: filters.direction?.trim() || undefined,
+        },
+      },
+    });
+    if (error === undefined && data) {
+      return { ok: true, total: data.total, items: data.items };
+    }
+    return { ok: false, error: extractDetail(error) };
+  } catch (error) {
+    return { ok: false, error: extractDetail(error) };
+  }
+}
+
 /** Первичная печать ярлыка: POST фиксирует «ярлык напечатан» (спека documents). */
 export function printContainerLabel(containerId: number): Promise<PrintResult> {
   return toPrintResult(() =>
@@ -64,9 +99,24 @@ export function reprintContainerLabel(containerId: number): Promise<PrintResult>
   );
 }
 
-/** Накладная ф.23а на всю исходящую почту — только количества (BR-010). */
+/** Live-preview ф.23а без записи истории — совместимый исходный GET. */
 export function loadOutgoingInvoice(): Promise<PrintResult> {
   return toPrintResult(() => api.GET("/api/documents/outgoing-invoice", { parseAs: "text" }));
+}
+
+/** Первичная печать ф.23а: POST сохраняет номер, дату и снимок версии (SC-007). */
+export function printOutgoingInvoice(): Promise<PrintResult> {
+  return toPrintResult(() => api.POST("/api/documents/outgoing-invoice", { parseAs: "text" }));
+}
+
+/** Открытие/повторная печать сохранённой ф.23а из истории (SC-007, BR-016). */
+export function reprintOutgoingInvoice(invoiceId: number): Promise<PrintResult> {
+  return toPrintResult(() =>
+    api.GET("/api/documents/outgoing-invoice/{invoice_id}", {
+      params: { path: { invoice_id: invoiceId } },
+      parseAs: "text",
+    }),
+  );
 }
 
 /** Первичная печать ф.16 на группу РПО (BR-004, SC-010). */
@@ -79,7 +129,7 @@ export function printF16(containerId: number): Promise<PrintResult> {
   );
 }
 
-/** Повторная печать ф.16 — водяной знак «не для печати» (BR-016). */
+/** Повторная печать ф.16 — водяной знак «копия · повторная печать» (BR-016). */
 export function reprintF16(containerId: number): Promise<PrintResult> {
   return toPrintResult(() =>
     api.GET("/api/documents/containers/{container_id}/f16", {

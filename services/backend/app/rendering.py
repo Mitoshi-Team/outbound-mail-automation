@@ -256,6 +256,8 @@ def render_invoice_html(
     *,
     columns: Sequence[InvoiceColumn],
     trip_destination: str,
+    formed_at: datetime | None = None,
+    invoice_number: str | None = None,
     reprint: bool = False,
 ) -> str:
     """Накладная ф.23а по официальному макету (reference/Накладные.txt, поля 7–20).
@@ -264,9 +266,10 @@ def render_invoice_html(
     «Всего РПО, пересылаемых открыто». Каждая графа — количество и вес (кг с
     тремя знаками, нулевой — «пусто», BR-026). Штриховые идентификаторы и
     перечень РПО в накладную не включаются: водитель принимает почту по счёту
-    (BR-010).
+    (BR-010). Для сохранённой версии дата и номер берутся из БД (RS-018).
     """
-    generated = time.strftime("%d.%m.%Y %H:%M")
+    formed_at = formed_at or datetime.now()
+    generated = formed_at.strftime("%d.%m.%Y %H:%M")
     *grid, total_containers, total_open = columns
     header_cells = "".join(f"<th>{escape(c.title)}</th>" for c in grid)
     # data-col — стабильный якорь для регрессий распределения: проверяем значение
@@ -279,10 +282,17 @@ def render_invoice_html(
         f'<td data-col="{escape(c.title)}">{format_invoice_weight_g(c.weight_g)}</td>'
         for c in (*grid, total_containers, total_open)
     )
-    # Дата и место формирования в <title> — имя файла при «Сохранить как PDF» (issue #12)
-    title = f"{INVOICE_TITLE} {time.strftime('%d.%m.%Y')}"
+    # Номер сохранённой накладной попадает в титул — имя файла при «Сохранить как PDF».
+    title_suffix = invoice_number or formed_at.strftime("%d.%m.%Y")
+    title = f"{INVOICE_TITLE} {title_suffix}"
+    number_row = (
+        f"<p><strong>Номер накладной</strong> {escape(invoice_number)}</p>"
+        if invoice_number
+        else ""
+    )
     body = f"""
     <h1>{escape(INVOICE_TITLE)}</h1>
+    {number_row}
     <p><strong>В адрес</strong> {escape(trip_destination)}</p>
     <p class="subtitle">{escape(generated)} · {escape(FORMATION_PLACE)} · {escape(SYNTHETIC_NOTICE)}</p>
     <table class="invoice-grid">

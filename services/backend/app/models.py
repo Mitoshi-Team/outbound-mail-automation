@@ -104,3 +104,22 @@ class DispatchPlan(Base):
     method: Mapped[str] = mapped_column(String(50), index=True)
     direction: Mapped[str] = mapped_column(String(255))
     synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class OutgoingInvoice(Base):
+    """Сохранённая версия накладной ф.23а (SC-007, issue #32).
+
+    Снимок хранится как JSON и не перечитывает текущий состав при перепечатке.
+    Хеш состава делает повторную первичную печать идемпотентной (RS-012).
+    """
+
+    __tablename__ = "outgoing_invoices"
+
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
+    # Номер вычисляется из ID после flush; внутри незавершённой транзакции
+    # допускается NULL, но все успешно сохранённые записи получают номер.
+    number: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True)
+    formed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    trip_destination: Mapped[str] = mapped_column(String(255), nullable=False)
+    snapshot_json: Mapped[str] = mapped_column(String, nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)

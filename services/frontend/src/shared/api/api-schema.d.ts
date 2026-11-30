@@ -229,7 +229,11 @@ export interface paths {
         };
         /**
          * List Documents
-         * @description Поиск ранее сформированных документов: список ёмкостей с признаком печати ярлыка.
+         * @description Поиск ёмкостей, их печатных форм и сохранённых ф.23а (SC-006/SC-007).
+         *
+         *     Фильтры комбинируются по AND. Даты включают начало и конец календарного дня;
+         *     ёмкости без первичной печати имеют formed_at=NULL и в дату не попадают.
+         *     Поиск без совпадений — штатный ответ 200 с пустой выдачей.
          */
         get: operations["list_documents_api_documents_get"];
         put?: never;
@@ -297,9 +301,33 @@ export interface paths {
         };
         /**
          * Outgoing Invoice
-         * @description Накладная ф.23а на сформированную почту — только количества (BR-010/029).
+         * @description Live-preview текущей ф.23а; совместимый GET не создаёт запись истории.
          */
         get: operations["outgoing_invoice_api_documents_outgoing_invoice_get"];
+        put?: never;
+        /**
+         * Print Outgoing Invoice
+         * @description Первичная печать фиксирует дату, номер и содержимое накладной (SC-007).
+         */
+        post: operations["print_outgoing_invoice_api_documents_outgoing_invoice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/outgoing-invoice/{invoice_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reprint Outgoing Invoice
+         * @description Повторная печать выбранной версии с водяным знаком (BR-016, SC-007).
+         */
+        get: operations["reprint_outgoing_invoice_api_documents_outgoing_invoice__invoice_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -481,16 +509,34 @@ export interface components {
             /** Synthetic */
             synthetic: boolean;
         };
-        /** DocumentItemOut */
+        /**
+         * DocumentItemOut
+         * @description Ёмкость с её печатной формой либо сохранённая ф.23а (issue #32).
+         */
         DocumentItemOut: {
+            /** Document Type */
+            document_type: string;
             /** Container Id */
-            container_id: number;
+            container_id?: number | null;
             /** Container Kind */
-            container_kind: string;
+            container_kind?: string | null;
             /** Status */
-            status: string;
-            /** Label Printed */
+            status?: string | null;
+            /**
+             * Label Printed
+             * @default false
+             */
             label_printed: boolean;
+            /** Barcode */
+            barcode?: string | null;
+            /** Direction */
+            direction?: string | null;
+            /** Formed At */
+            formed_at?: string | null;
+            /** Invoice Id */
+            invoice_id?: number | null;
+            /** Number */
+            number?: string | null;
         };
         /** DocumentsListOut */
         DocumentsListOut: {
@@ -941,7 +987,12 @@ export interface operations {
     };
     list_documents_api_documents_get: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                direction?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -955,6 +1006,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentsListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1099,6 +1159,57 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                };
+            };
+        };
+    };
+    print_outgoing_invoice_api_documents_outgoing_invoice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    reprint_outgoing_invoice_api_documents_outgoing_invoice__invoice_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
