@@ -233,7 +233,8 @@ export interface paths {
          *
          *     Фильтры комбинируются по AND. Даты включают начало и конец календарного дня;
          *     ёмкости без первичной печати имеют formed_at=NULL и в дату не попадают.
-         *     Поиск без совпадений — штатный ответ 200 с пустой выдачей.
+         *     Поиск без совпадений — штатный ответ 200 с пустой выдачей. total — число всех
+         *     совпадений, items — страница limit/offset; snapshot_json не загружается.
          */
         get: operations["list_documents_api_documents_get"];
         put?: never;
@@ -283,7 +284,7 @@ export interface paths {
         put?: never;
         /**
          * Print F16
-         * @description Первичная печать ф.16 на группу РПО (BR-004, SC-010).
+         * @description Первичная печать ф.16 на группу РПО (BR-004, SC-010, RS-018/RS-021).
          */
         post: operations["print_f16_api_documents_containers__container_id__f16_post"];
         delete?: never;
@@ -992,6 +993,8 @@ export interface operations {
                 date_from?: string | null;
                 date_to?: string | null;
                 direction?: string | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;

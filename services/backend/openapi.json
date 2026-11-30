@@ -552,7 +552,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "List Documents",
-        "description": "Поиск ёмкостей, их печатных форм и сохранённых ф.23а (SC-006/SC-007).\n\nФильтры комбинируются по AND. Даты включают начало и конец календарного дня;\nёмкости без первичной печати имеют formed_at=NULL и в дату не попадают.\nПоиск без совпадений — штатный ответ 200 с пустой выдачей.",
+        "description": "Поиск ёмкостей, их печатных форм и сохранённых ф.23а (SC-006/SC-007).\n\nФильтры комбинируются по AND. Даты включают начало и конец календарного дня;\nёмкости без первичной печати имеют formed_at=NULL и в дату не попадают.\nПоиск без совпадений — штатный ответ 200 с пустой выдачей. total — число всех\nсовпадений, items — страница limit/offset; snapshot_json не загружается.",
         "operationId": "list_documents_api_documents_get",
         "parameters": [
           {
@@ -621,6 +621,29 @@
                 }
               ],
               "title": "Direction"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           }
         ],
@@ -738,7 +761,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "Print F16",
-        "description": "Первичная печать ф.16 на группу РПО (BR-004, SC-010).",
+        "description": "Первичная печать ф.16 на группу РПО (BR-004, SC-010, RS-018/RS-021).",
         "operationId": "print_f16_api_documents_containers__container_id__f16_post",
         "parameters": [
           {

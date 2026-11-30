@@ -1,12 +1,32 @@
 from dataclasses import dataclass, field
 
-from sqlalchemy import MetaData, Table, inspect, text
+from sqlalchemy import MetaData, Table, event, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
 
 engine = create_async_engine(get_settings().database_url, echo=False)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+
+def register_sqlite_casefold(target_engine: AsyncEngine) -> None:
+    """Unicode casefold для SQL-поиска в SQLite; PostgreSQL использует lower().
+
+    Встроенный SQLite lower() меняет только ASCII, поэтому без этой функции
+    регрессия поиска «москва» → «Москва» не проверяла бы реальное поведение.
+    """
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    def _casefold(value: str | None) -> str | None:
+        return value.casefold() if value is not None else None
+
+    @event.listens_for(target_engine.sync_engine, "connect")
+    def _connect(dbapi_connection, _connection_record) -> None:
+        dbapi_connection.create_function("casefold", 1, _casefold, deterministic=True)
+
+
+register_sqlite_casefold(engine)
 
 # Состояние схемы БД — сигнал для эксплуатации (ревью PR #19: миграция молча
 # падала на дублях, /health продолжал отвечать ok, схема оставалась старой).
@@ -41,6 +61,8 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "tara_weight_g", "BIGINT NOT NULL DEFAULT 0"),
     # Дата формирования ярлыка (ревью PR #29, P2): фиксируется первой печатью
     ("containers", "label_formed_at", "TIMESTAMP"),
+    # Дата ф.16 отдельна от ярлыка. Бэкфилла нет: прошлые печати ф.16 не фиксировались.
+    ("containers", "f16_formed_at", "TIMESTAMP"),
 ]
 
 

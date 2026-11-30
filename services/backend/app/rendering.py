@@ -224,14 +224,20 @@ def render_f16_html(
     group_barcode: str | None,
     direction: str | None,
     items: list[tuple[str, str, int]],
+    formed_at: datetime | None = None,
     reprint: bool = False,
 ) -> str:
     """Накладная ф.16 на группу РПО (BR-004): перечень открытых РПО группы.
 
     В отличие от ф.23а содержит конкретные отправления: водитель принимает
-    открытые РПО по списку с ШИ (ф.23а — только количества, BR-010).
+    открытые РПО по списку с ШИ (ф.23а — только количества, BR-010). Дата берётся
+    из первичной печати; fallback нужен только для записей до миграции (RS-021).
     """
-    generated = time.strftime("%d.%m.%Y %H:%M")
+    generated = (
+        formed_at.strftime("%d.%m.%Y %H:%M")
+        if formed_at is not None
+        else time.strftime("%d.%m.%Y %H:%M")
+    )
     rows = "".join(
         f"<tr><td>{escape(barcode)}</td><td>{escape(kind)}</td><td>{weight}</td></tr>"
         for barcode, kind, weight in items

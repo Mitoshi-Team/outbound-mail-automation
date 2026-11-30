@@ -107,6 +107,8 @@ describe("DocumentsPanel — поиск и повторная печать (issu
           date_from: "2026-11-01",
           date_to: "2026-11-30",
           direction: "Москва",
+          limit: 50,
+          offset: 0,
         },
       },
     });
@@ -158,5 +160,92 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     expect(frame?.getAttribute("srcdoc")).toContain("копия");
     expect(host.textContent).toContain("Накладная ф.23а 8300000000000012");
     expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it("после задержанной печати обновляет последние отправленные фильтры", async () => {
+    const currentInvoice = {
+      ...invoiceDocument,
+      invoice_id: 13,
+      number: "8300000000000013",
+    };
+    let resolvePrint!: (value: { data: string; error?: undefined }) => void;
+    const delayedPrint = new Promise<{ data: string; error?: undefined }>((resolve) => {
+      resolvePrint = resolve;
+    });
+    postMock.mockReturnValueOnce(delayedPrint as never);
+    getMock.mockImplementation(async (path: string, options?: unknown) => {
+      if (path !== "/api/documents") throw new Error("Неожиданный запрос");
+      const { query } = (options as { params: { query: { q?: string } } }).params;
+      return {
+        data: query.q === currentInvoice.number
+          ? { total: 1, items: [currentInvoice] }
+          : { total: 1, items: [invoiceDocument] },
+        error: undefined,
+      };
+    });
+
+    await act(async () => findButton(host, "Накладная ф.23а (вся исходящая почта)").click());
+    expect(postMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => setInputValue(
+      findInput(host, "ШИ ёмкости или номер накладной"),
+      currentInvoice.number,
+    ));
+    await act(async () => findButton(host, "Найти").click());
+    await settle();
+    expect(host.textContent).toContain(currentInvoice.number);
+    expect(host.textContent).not.toContain(invoiceDocument.number);
+
+    await act(async () => {
+      resolvePrint({
+        data: "<html><head><title>Накладная ф.23а</title></head><body>сохранено</body></html>",
+      });
+      await delayedPrint;
+    });
+    await settle();
+
+    const searches = (getMock.mock.calls as unknown as Array<[string, unknown?]>).filter(([path]) => path === "/api/documents");
+    const lastSearch = searches.at(-1);
+    expect(lastSearch?.[1]).toMatchObject({
+      params: { query: { q: currentInvoice.number, limit: 50, offset: 0 } },
+    });
+    expect(host.textContent).toContain(currentInvoice.number);
+    expect(host.textContent).not.toContain(invoiceDocument.number);
+  });
+
+  it("загружает следующую страницу с теми же фильтрами", async () => {
+    const nextInvoice = {
+      ...invoiceDocument,
+      invoice_id: 13,
+      number: "8300000000000013",
+    };
+    getMock.mockClear();
+    getMock.mockImplementation(async (path: string, options?: unknown) => {
+      if (path !== "/api/documents") throw new Error("Неожиданный запрос");
+      const { query } = (options as { params: { query: { offset?: number } } }).params;
+      return {
+        data: query.offset === 50
+          ? { total: 51, items: [nextInvoice] }
+          : { total: 51, items: [invoiceDocument] },
+        error: undefined,
+      };
+    });
+
+    await act(async () => findButton(host, "Найти").click());
+    await settle();
+    expect(findButton(host, "Назад").disabled).toBe(true);
+    expect(findButton(host, "Вперёд").disabled).toBe(false);
+
+    await act(async () => findButton(host, "Вперёд").click());
+    await settle();
+
+    const lastSearch = (getMock.mock.calls as unknown as Array<[string, unknown?]>).at(-1);
+    expect(lastSearch?.[1]).toMatchObject({
+      params: { query: { limit: 50, offset: 50 } },
+    });
+    expect(host.textContent).toContain(nextInvoice.number);
+    expect(host.textContent).toContain("Показано: 51–51 из 51");
+    expect(findButton(host, "Назад").disabled).toBe(false);
+    expect(findButton(host, "Вперёд").disabled).toBe(true);
   });
 });

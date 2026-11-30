@@ -69,6 +69,15 @@
   font-size: 13px;
 }
 
+.documents-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  color: var(--color-muted);
+}
+
 /* Действия документа — отдельная строка снизу карточки (не «после текста») */
 .document-card__actions {
   display: flex;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { loadContainers } from "../containers/containerActions";
-import { CONTAINER_STATUS } from "../shared/constants";
+import { CONTAINER_STATUS, DOCUMENTS_PAGE_SIZE } from "../shared/constants";
 import { t } from "../shared/i18n";
 import type { DocumentItem } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
@@ -42,6 +42,7 @@ export type PrintError = { message: string; target: PrintTarget };
 type DocumentsViewProps = {
   items: DocumentItem[];
   total: number;
+  offset: number;
   filters: DocumentFilters;
   isLoading: boolean;
   loadError: string | null;
@@ -51,6 +52,7 @@ type DocumentsViewProps = {
   onSearch: () => void;
   onClearQuery: () => void;
   onResetFilters: () => void;
+  onPageChange: (offset: number) => void;
   onOpenDocument: (item: DocumentItem) => void;
   onPrintDocument: (item: DocumentItem, reprint: boolean) => void;
   onPrintInvoice: () => void;
@@ -76,6 +78,7 @@ function formatDocumentDate(value: string): string {
 export function DocumentsView({
   items,
   total,
+  offset,
   filters,
   isLoading,
   loadError,
@@ -85,6 +88,7 @@ export function DocumentsView({
   onSearch,
   onClearQuery,
   onResetFilters,
+  onPageChange,
   onOpenDocument,
   onPrintDocument,
   onPrintInvoice,
@@ -93,6 +97,8 @@ export function DocumentsView({
 }: DocumentsViewProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const hasFilters = Object.values(filters).some((value) => value.length > 0);
+  const pageStart = items.length === 0 ? 0 : offset + 1;
+  const pageEnd = offset + items.length;
 
   // Имя файла при «Сохранить как PDF»: титул вкладки совпадает с титулом формы.
   useEffect(() => {
@@ -268,6 +274,30 @@ export function DocumentsView({
         </div>
       )}
 
+      {!isLoading && !loadError && total > DOCUMENTS_PAGE_SIZE && (
+        <nav className="documents-pagination" aria-label={t("documents.resultsTitle")}>
+          <span>
+            {t("documents.pageRange")}: {pageStart}–{pageEnd} {t("documents.pageRangeOf")} {total}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={offset === 0}
+            onClick={() => onPageChange(Math.max(0, offset - DOCUMENTS_PAGE_SIZE))}
+          >
+            {t("documents.previousPage")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={pageEnd >= total}
+            onClick={() => onPageChange(offset + DOCUMENTS_PAGE_SIZE)}
+          >
+            {t("documents.nextPage")}
+          </Button>
+        </nav>
+      )}
+
       <Modal
         open={preview !== null}
         title={preview?.docTitle || preview?.title || ""}
@@ -301,6 +331,9 @@ export function DocumentsPanel() {
   const [filters, setFilters] = useState<DocumentFilters>(EMPTY_FILTERS);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
+  const [offset, setOffset] = useState(0);
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
   const [items, setItems] = useState<DocumentItem[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -309,9 +342,10 @@ export function DocumentsPanel() {
   const [printError, setPrintError] = useState<PrintError | null>(null);
   const searchSequence = useRef(0);
 
-  const performSearch = async (nextFilters: DocumentFilters) => {
-    // RS-014: входные реквизиты зафиксированы до первого await.
+  const performSearch = async (nextFilters: DocumentFilters, nextOffset = 0) => {
+    // RS-014: параметры конкретного поиска зафиксированы до первого await.
     const requestedFilters = { ...nextFilters };
+    const requestedOffset = nextOffset;
     const requestId = ++searchSequence.current;
     if (requestedFilters.date_from && requestedFilters.date_to
       && requestedFilters.date_from > requestedFilters.date_to) {
@@ -319,9 +353,15 @@ export function DocumentsPanel() {
       setLoadError(t("documents.invalidDateRange"));
       return;
     }
+    offsetRef.current = requestedOffset;
+    setOffset(requestedOffset);
     setIsLoading(true);
     setLoadError(null);
-    const result = await searchDocuments(requestedFilters);
+    const result = await searchDocuments({
+      ...requestedFilters,
+      limit: DOCUMENTS_PAGE_SIZE,
+      offset: requestedOffset,
+    });
     if (requestId !== searchSequence.current) return;
     setIsLoading(false);
     if (result.ok) {
@@ -335,7 +375,7 @@ export function DocumentsPanel() {
   // Панели остаются смонтированными при смене шага: при входе в документы и
   // после изменения ёмкостей выдача перечитывается из API, не из store.
   useEffect(() => {
-    void performSearch(filtersRef.current);
+    void performSearch(filtersRef.current, offsetRef.current);
   }, [activeModule, containers]);
 
   const showPrintResult = (
@@ -357,7 +397,6 @@ export function DocumentsPanel() {
   };
 
   const printLabel = async (containerId: number, reprint: boolean) => {
-    const requestedFilters = { ...filtersRef.current };
     const result = reprint
       ? await reprintContainerLabel(containerId)
       : await printContainerLabel(containerId);
@@ -369,23 +408,22 @@ export function DocumentsPanel() {
     if (printed && !reprint) {
       // RS-020: успешная печать сохраняется, даже если последующее обновление не удалось.
       await loadContainers();
-      await performSearch(requestedFilters);
+      // RT-021: за время POST фильтры могли измениться — обновляем актуальную выдачу.
+      await performSearch(filtersRef.current, offsetRef.current);
     }
   };
 
   const printF16Doc = async (containerId: number, reprint: boolean) => {
-    const requestedFilters = { ...filtersRef.current };
     const result = reprint ? await reprintF16(containerId) : await printF16(containerId);
     const printed = showPrintResult(
       result,
       { kind: "f16", containerId, reprint },
       t("documents.f16PreviewTitle"),
     );
-    if (printed && !reprint) await performSearch(requestedFilters);
+    if (printed && !reprint) await performSearch(filtersRef.current, offsetRef.current);
   };
 
   const printInvoice = async (invoiceId: number | null) => {
-    const requestedFilters = { ...filtersRef.current };
     const result = invoiceId === null
       ? await printOutgoingInvoice()
       : await reprintOutgoingInvoice(invoiceId);
@@ -394,7 +432,9 @@ export function DocumentsPanel() {
       { kind: "invoice", invoiceId },
       t("documents.invoicePreviewTitle"),
     );
-    if (printed && invoiceId === null) await performSearch(requestedFilters);
+    if (printed && invoiceId === null) {
+      await performSearch(filtersRef.current, offsetRef.current);
+    }
   };
 
   const printDocument = (item: DocumentItem, reprint: boolean) => {
@@ -414,30 +454,37 @@ export function DocumentsPanel() {
     else void printLabel(target.containerId, target.reprint);
   };
 
-  const updateFilters = (nextFilters: DocumentFilters) => setFilters(nextFilters);
+  const updateFilters = (nextFilters: DocumentFilters) => {
+    filtersRef.current = nextFilters;
+    setFilters(nextFilters);
+  };
   const resetFilters = () => {
+    filtersRef.current = EMPTY_FILTERS;
     setFilters(EMPTY_FILTERS);
-    void performSearch(EMPTY_FILTERS);
+    void performSearch(EMPTY_FILTERS, 0);
   };
   const clearQuery = () => {
     const nextFilters = { ...filtersRef.current, q: "" };
+    filtersRef.current = nextFilters;
     setFilters(nextFilters);
-    void performSearch(nextFilters);
+    void performSearch(nextFilters, 0);
   };
 
   return (
     <DocumentsView
       items={items}
       total={total}
+      offset={offset}
       filters={filters}
       isLoading={isLoading}
       loadError={loadError}
       preview={preview}
       printError={printError}
       onFiltersChange={updateFilters}
-      onSearch={() => void performSearch(filters)}
+      onSearch={() => void performSearch(filtersRef.current, 0)}
       onClearQuery={clearQuery}
       onResetFilters={resetFilters}
+      onPageChange={(nextOffset) => void performSearch(filtersRef.current, nextOffset)}
       onOpenDocument={(item) => printDocument(item, true)}
       onPrintDocument={printDocument}
       onPrintInvoice={() => void printInvoice(null)}

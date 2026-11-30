@@ -1,5 +1,6 @@
 import { api } from "../shared/api/client";
 import { extractDetail } from "../shared/api/extractDetail";
+import { DOCUMENTS_PAGE_SIZE } from "../shared/constants";
 import type { DocumentItem } from "../shared/types";
 
 // Действия способности «Документы и вывоз» (спека: openspec/specs/documents).
@@ -13,6 +14,8 @@ export type DocumentSearchFilters = {
   date_from?: string;
   date_to?: string;
   direction?: string;
+  limit?: number;
+  offset?: number;
 };
 
 export type DocumentSearchResult =
@@ -67,6 +70,8 @@ export async function searchDocuments(
           date_from: filters.date_from || undefined,
           date_to: filters.date_to || undefined,
           direction: filters.direction?.trim() || undefined,
+          limit: filters.limit ?? DOCUMENTS_PAGE_SIZE,
+          offset: filters.offset ?? 0,
         },
       },
     });

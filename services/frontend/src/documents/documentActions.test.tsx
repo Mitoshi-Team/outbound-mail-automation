@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 describe("Поиск ранее сформированных документов (issue #32)", () => {
-  it("передаёт ШИ/номер, обе даты и направление в GET /api/documents", async () => {
+  it("передаёт ШИ/номер, обе даты, направление и первую страницу в GET /api/documents", async () => {
     getMock.mockResolvedValueOnce({
       data: { total: 1, items: [labelDocument] },
       error: undefined,
@@ -86,6 +86,8 @@ describe("Поиск ранее сформированных документо�
           date_from: "2026-11-01",
           date_to: "2026-11-30",
           direction: "Москва",
+          limit: 50,
+          offset: 0,
         },
       },
     });
@@ -99,7 +101,14 @@ describe("Поиск ранее сформированных документо�
     expect(result).toEqual({ ok: true, total: 0, items: [] });
     expect(getMock).toHaveBeenCalledWith("/api/documents", {
       params: {
-        query: { q: undefined, date_from: undefined, date_to: undefined, direction: undefined },
+        query: {
+          q: undefined,
+          date_from: undefined,
+          date_to: undefined,
+          direction: undefined,
+          limit: 50,
+          offset: 0,
+        },
       },
     });
   });
@@ -252,6 +261,7 @@ describe("Панель документов (рабочее место, SC-006/S
   const baseProps: Parameters<typeof DocumentsView>[0] = {
     items: [],
     total: 0,
+    offset: 0,
     filters,
     isLoading: false,
     loadError: null,
@@ -261,6 +271,7 @@ describe("Панель документов (рабочее место, SC-006/S
     onSearch: noop,
     onClearQuery: noop,
     onResetFilters: noop,
+    onPageChange: noop,
     onOpenDocument: noop,
     onPrintDocument: noop,
     onPrintInvoice: noop,

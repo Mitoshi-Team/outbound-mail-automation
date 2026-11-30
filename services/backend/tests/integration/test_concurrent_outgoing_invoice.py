@@ -82,7 +82,8 @@ async def test_parallel_identical_invoice_prints_return_one_saved_version(
     invoice = invoices[0]
     assert invoice.number is not None
     assert invoice.number in responses[0].text
-    assert invoice.formed_at.strftime("%d.%m.%Y %H:%M:%S") in responses[0].text
+    # Печатная форма имеет точность до минуты; секунды остаются в БД, но не в HTML.
+    assert invoice.formed_at.strftime("%d.%m.%Y %H:%M") in responses[0].text
 
     listed = await http_client.get(
         "/api/documents", params={"q": invoice.number}
