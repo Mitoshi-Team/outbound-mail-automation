@@ -331,6 +331,7 @@ export function DocumentsPanel() {
   const [filters, setFilters] = useState<DocumentFilters>(EMPTY_FILTERS);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
+  const submittedFiltersRef = useRef(filters);
   const [offset, setOffset] = useState(0);
   const offsetRef = useRef(offset);
   offsetRef.current = offset;
@@ -353,6 +354,7 @@ export function DocumentsPanel() {
       setLoadError(t("documents.invalidDateRange"));
       return;
     }
+    submittedFiltersRef.current = requestedFilters;
     offsetRef.current = requestedOffset;
     setOffset(requestedOffset);
     setIsLoading(true);
@@ -363,6 +365,16 @@ export function DocumentsPanel() {
       offset: requestedOffset,
     });
     if (requestId !== searchSequence.current) return;
+    if (result.ok && result.total > 0) {
+      const lastAvailableOffset = Math.floor(
+        (result.total - 1) / DOCUMENTS_PAGE_SIZE,
+      ) * DOCUMENTS_PAGE_SIZE;
+      if (requestedOffset > lastAvailableOffset) {
+        // Выдача могла сократиться на последней странице: не показываем ложный пустой результат.
+        await performSearch(requestedFilters, lastAvailableOffset);
+        return;
+      }
+    }
     setIsLoading(false);
     if (result.ok) {
       setItems(result.items);
@@ -484,7 +496,7 @@ export function DocumentsPanel() {
       onSearch={() => void performSearch(filtersRef.current, 0)}
       onClearQuery={clearQuery}
       onResetFilters={resetFilters}
-      onPageChange={(nextOffset) => void performSearch(filtersRef.current, nextOffset)}
+      onPageChange={(nextOffset) => void performSearch(submittedFiltersRef.current, nextOffset)}
       onOpenDocument={(item) => printDocument(item, true)}
       onPrintDocument={printDocument}
       onPrintInvoice={() => void printInvoice(null)}

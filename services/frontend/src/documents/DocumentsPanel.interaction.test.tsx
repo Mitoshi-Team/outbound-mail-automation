@@ -248,4 +248,94 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     expect(findButton(host, "Назад").disabled).toBe(false);
     expect(findButton(host, "Вперёд").disabled).toBe(true);
   });
+
+  it("переключает страницу с фильтрами последнего отправленного поиска", async () => {
+    // Scenario: поиск ранее сформированных документов — редактирование поля ещё не является новым поиском.
+    const submittedNumber = "8300000000000012";
+    const editedNumber = "8290000000000001";
+    const nextInvoice = {
+      ...invoiceDocument,
+      invoice_id: 13,
+      number: "8300000000000013",
+    };
+    getMock.mockClear();
+    getMock.mockImplementation(async (path: string, options?: unknown) => {
+      if (path !== "/api/documents") throw new Error("Неожиданный запрос");
+      const { query } = (options as { params: { query: { offset?: number } } }).params;
+      return {
+        data: {
+          total: 51,
+          items: query.offset === 50 ? [nextInvoice] : [invoiceDocument],
+        },
+        error: undefined,
+      };
+    });
+
+    await act(async () => setInputValue(
+      findInput(host, "ШИ ёмкости или номер накладной"),
+      submittedNumber,
+    ));
+    await act(async () => findButton(host, "Найти").click());
+    await settle();
+    await act(async () => setInputValue(
+      findInput(host, "ШИ ёмкости или номер накладной"),
+      editedNumber,
+    ));
+    await act(async () => findButton(host, "Вперёд").click());
+    await settle();
+
+    const lastSearch = (getMock.mock.calls as unknown as Array<[string, unknown?]>).at(-1);
+    expect(lastSearch?.[1]).toMatchObject({
+      params: { query: { q: submittedNumber, limit: 50, offset: 50 } },
+    });
+    expect(findInput(host, "ШИ ёмкости или номер накладной").value).toBe(editedNumber);
+    expect(host.textContent).toContain(nextInvoice.number);
+  });
+
+  it("при сокращении выдачи на второй странице загружает последнюю доступную", async () => {
+    // Scenario: поиск ранее сформированных документов — пустой offset не скрывает существующие результаты.
+    const nextInvoice = {
+      ...invoiceDocument,
+      invoice_id: 13,
+      number: "8300000000000013",
+    };
+    let shortened = false;
+    getMock.mockClear();
+    getMock.mockImplementation(async (path: string, options?: unknown) => {
+      if (path !== "/api/documents") throw new Error("Неожиданный запрос");
+      const { query } = (options as { params: { query: { offset?: number } } }).params;
+      if (shortened && query.offset === 50) {
+        return { data: { total: 50, items: [] }, error: undefined };
+      }
+      return {
+        data: {
+          total: shortened ? 50 : 51,
+          items: query.offset === 50 ? [nextInvoice] : [invoiceDocument],
+        },
+        error: undefined,
+      };
+    });
+
+    await act(async () => findButton(host, "Найти").click());
+    await settle();
+    await act(async () => findButton(host, "Вперёд").click());
+    await settle();
+    expect(host.textContent).toContain("Показано: 51–51 из 51");
+
+    shortened = true;
+    postMock.mockResolvedValue({
+      data: "<html><head><title>Накладная ф.23а</title></head><body>сохранено</body></html>",
+      error: undefined,
+    } as never);
+    await act(async () => findButton(host, "Накладная ф.23а (вся исходящая почта)").click());
+    await settle();
+
+    const offsets = (getMock.mock.calls as unknown as Array<[string, {
+      params: { query: { offset: number } };
+    }?]>).map(([, options]) => options?.params.query.offset);
+    expect(offsets).toEqual([0, 50, 50, 0]);
+    expect(host.textContent).toContain("Найдено документов: 50");
+    expect(host.textContent).toContain(invoiceDocument.number);
+    expect(host.textContent).not.toContain("Документы не найдены");
+  });
 });
