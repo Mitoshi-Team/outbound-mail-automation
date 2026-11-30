@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import Date, MetaData, Table, bindparam, inspect, text
+from sqlalchemy import Date, MetaData, Table, bindparam, event, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
@@ -9,6 +9,26 @@ from app.sendability import ACCEPTED_ORIGIN, DEMO_RECENT_ACCEPTANCE_BARCODE, dem
 
 engine = create_async_engine(get_settings().database_url, echo=False)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+
+def register_sqlite_casefold(target_engine: AsyncEngine) -> None:
+    """Unicode casefold для SQL-поиска в SQLite; PostgreSQL использует lower().
+
+    Встроенный SQLite lower() меняет только ASCII, поэтому без этой функции
+    регрессия поиска «москва» → «Москва» не проверяла бы реальное поведение.
+    """
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    def _casefold(value: str | None) -> str | None:
+        return value.casefold() if value is not None else None
+
+    @event.listens_for(target_engine.sync_engine, "connect")
+    def _connect(dbapi_connection, _connection_record) -> None:
+        dbapi_connection.create_function("casefold", 1, _casefold, deterministic=True)
+
+
+register_sqlite_casefold(engine)
 
 # Состояние схемы БД — сигнал для эксплуатации (ревью PR #19: миграция молча
 # падала на дублях, /health продолжал отвечать ok, схема оставалась старой).
@@ -44,12 +64,15 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "tara_weight_g", "BIGINT NOT NULL DEFAULT 0"),
     # Дата формирования ярлыка (ревью PR #29, P2): фиксируется первой печатью
     ("containers", "label_formed_at", "TIMESTAMP"),
+    # Дата ф.16 отдельна от ярлыка. Бэкфилла нет: прошлые печати ф.16 не фиксировались.
+    ("containers", "f16_formed_at", "TIMESTAMP"),
 ]
 
 
 async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationResult:
     """Идемпотентная миграция: новые колонки, бэкфилл ШИ, разбор дублей групп
     РПО и уникальный индекс инварианта (RS-012)."""
+    from app.models import OutgoingInvoice
     from app.routers.containers import generate_container_barcode
     from app.routers.dispatch_plan import demo_index
 
@@ -67,6 +90,17 @@ async def ensure_schema_columns(target_engine: AsyncEngine) -> SchemaMigrationRe
             return columns, tables
 
         existing, all_tables = await conn.run_sync(_existing)
+
+        # Issue #32: накладные раньше не сохранялись, поэтому история создаётся
+        # пустой. Снимки прошлых печатей восстановить невозможно — бэкфилл был бы
+        # фиктивным; существующие ёмкости и вложения не изменяются.
+        if "outgoing_invoices" not in all_tables:
+            def _create_invoice_history(sync_conn) -> None:
+                OutgoingInvoice.__table__.create(sync_conn, checkfirst=True)
+
+            await conn.run_sync(_create_invoice_history)
+            all_tables.add("outgoing_invoices")
+
         for table, column, ddl in _COLUMNS_TO_ADD:
             # Миграция патчит только существующие таблицы — новые создаёт create_all
             if table in existing and column not in existing[table]:

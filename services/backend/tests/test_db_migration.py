@@ -71,6 +71,7 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
 
             column_names = await conn.run_sync(_names)
         assert "label_formed_at" in column_names
+        assert "f16_formed_at" in column_names
 
         async with engine.connect() as conn:
             definition = await conn.scalar(text(

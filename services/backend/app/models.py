@@ -76,6 +76,9 @@ class Container(Base):
     # «Дата и место формирования» ярлыка (бланк): фиксируется ПЕРВОЙ печатью —
     # повторная печать дату не меняет (ревью PR #29, P2). NULL — до первой печати
     label_formed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # У группы РПО нет ярлыка: дата её ф.16 хранится отдельно и используется поиском.
+    # NULL у старых записей — факт первичной печати ф.16 раньше не сохранялся.
+    f16_formed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ContainerItem(Base):
@@ -105,3 +108,23 @@ class DispatchPlan(Base):
     method: Mapped[str] = mapped_column(String(50), index=True)
     direction: Mapped[str] = mapped_column(String(255))
     synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class OutgoingInvoice(Base):
+    """Сохранённая версия накладной ф.23а (SC-007, issue #32).
+
+    Снимок хранится как JSON и не перечитывает текущий состав при перепечатке.
+    Хеш ключа версии (предыдущий ID + полный снимок) дедуплицирует только повтор
+    последней версии и защищает параллельную печать (RS-012, RS-022).
+    """
+
+    __tablename__ = "outgoing_invoices"
+
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
+    # Номер вычисляется из ID после flush; внутри незавершённой транзакции
+    # допускается NULL, но все успешно сохранённые записи получают номер.
+    number: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True)
+    formed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    trip_destination: Mapped[str] = mapped_column(String(255), nullable=False)
+    snapshot_json: Mapped[str] = mapped_column(String, nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)

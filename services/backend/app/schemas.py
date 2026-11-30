@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -107,10 +107,20 @@ class ContainerClosedOut(BaseModel):
 
 
 class DocumentItemOut(BaseModel):
-    container_id: int
-    container_kind: str
-    status: str
-    label_printed: bool
+    """Ёмкость с её печатной формой либо сохранённая ф.23а (issue #32)."""
+
+    document_type: str  # label / f16 / invoice
+    # Старые реквизиты ёмкости сохранены; NULL допустим только у записи ф.23а.
+    container_id: int | None = None
+    container_kind: str | None = None
+    status: str | None = None
+    label_printed: bool = False
+    barcode: str | None = None
+    direction: str | None = None
+    formed_at: datetime | None = None
+    # Реквизиты сохранённой накладной; у ярлыка/ф.16 — NULL.
+    invoice_id: int | None = None
+    number: str | None = None
 
 
 class DocumentsListOut(BaseModel):
