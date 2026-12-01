@@ -23,6 +23,13 @@ jobs:
           git config user.email "mirror-bot@users.noreply.github.com"
           git remote add gitlab "https://sser1to:${{ secrets.GITLAB_TOKEN }}@${GITLAB_URL}"
 
+          # Временная диагностика: чем расходятся dev на GitHub и GitLab
+          git fetch gitlab dev --depth=200 || echo "::warning::fetch dev с GitLab не удался"
+          echo "=== Есть на GitLab dev, нет на GitHub dev ==="
+          git log --oneline --no-decorate origin/dev..gitlab/dev 2>/dev/null || true
+          echo "=== Есть на GitHub dev, нет на GitLab dev ==="
+          git log --oneline --no-decorate gitlab/dev..origin/dev 2>/dev/null || true
+
           # Все ветки (main — защищена на GitLab, поэтому отдельно, без --force)
           git push gitlab --all || echo "::warning::git push --all частично не прошёл (см. лог)"
 
