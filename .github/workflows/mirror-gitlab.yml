@@ -27,6 +27,10 @@ jobs:
           git fetch gitlab dev --depth=200 || echo "::warning::fetch dev с GitLab не удался"
           echo "=== Есть на GitLab dev, нет на GitHub dev ==="
           git log --oneline --no-decorate origin/dev..gitlab/dev 2>/dev/null || true
+          echo "=== Файлы на GitLab dev ==="
+          git ls-tree -r --name-only gitlab/dev 2>/dev/null | head -30
+          echo "=== Diff GitLab dev -> GitHub dev (сводка) ==="
+          git diff --stat gitlab/dev origin/dev 2>/dev/null | tail -10
           echo "=== Есть на GitHub dev, нет на GitLab dev ==="
           git log --oneline --no-decorate gitlab/dev..origin/dev 2>/dev/null || true
 
