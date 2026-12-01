@@ -17,7 +17,7 @@ const ru = {
   "shell.health.retry": "Повторить проверку",
   "shell.errorBoundary": "Ошибка интерфейса — работа остановлена",
   "shell.errorBoundary.retry": "Продолжить работу",
-  "shell.syntheticNotice": "Данные вымышленные.",
+  "shell.syntheticNotice": "Все данные в системе вымышленные (сгенерированы для хакатона).",
 
   "registration.label.title": "Этикетка отправления",
   "registration.label.scan": "Считать этикетку отправления",

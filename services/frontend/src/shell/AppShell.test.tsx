@@ -140,7 +140,7 @@ describe("AppShellView — шаги маршрута и баннер недос�
   it("SC-001, BR-014: экран использует нейтральные подписи и явно помечает вымышленные данные", () => {
     const html = renderShell({});
 
-    expect(html).toContain("Данные вымышленные.");
+    expect(html).toContain("Все данные в системе вымышленные (сгенерированы для хакатона).");
     expect(html).toContain("shell-disclaimer");
     expect(html).toContain("Этикетка отправления");
     expect(html).not.toMatch(/демо/iu);
