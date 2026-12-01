@@ -51,11 +51,12 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
         async with factory() as session:
             row = (
                 await session.execute(
-                    text("SELECT barcode, direction, label_printed FROM containers")
+                    text("SELECT barcode, direction, label_printed, dispatched_at FROM containers")
                 )
             ).first()
             assert row is not None
-            barcode, direction, label_printed = row
+            barcode, direction, label_printed, dispatched_at = row
+            assert dispatched_at is None
             # ШИ бэкфиллит детерминированно по PK: «82» + id=1 с ведущими нулями
             assert barcode == "8200000000000001" and direction is None
             assert bool(label_printed) is False
@@ -72,6 +73,7 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
             column_names = await conn.run_sync(_names)
         assert "label_formed_at" in column_names
         assert "f16_formed_at" in column_names
+        assert "dispatched_at" in column_names
 
         async with engine.connect() as conn:
             definition = await conn.scalar(text(

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { loadContainers } from "../containers/containerActions";
-import { CONTAINER_STATUS, DOCUMENTS_PAGE_SIZE } from "../shared/constants";
+import { CONTAINER_KIND_RPO_GROUP, CONTAINER_STATUS, DOCUMENTS_PAGE_SIZE } from "../shared/constants";
 import { t } from "../shared/i18n";
-import type { DocumentItem } from "../shared/types";
+import type { Container, DocumentItem } from "../shared/types";
 import { useAppStore } from "../store/useAppStore";
 import { Button, Input, Modal, SearchBar, StatusChip, WarningBanner } from "../ui";
 import {
+  dispatchShipments,
   documentTitleFromHtml,
   printContainerLabel,
   printF16,
@@ -48,6 +49,7 @@ type DocumentsViewProps = {
   loadError: string | null;
   preview: Preview | null;
   printError: PrintError | null;
+  dispatchControls?: ReactNode;
   onFiltersChange: (filters: DocumentFilters) => void;
   onSearch: () => void;
   onClearQuery: () => void;
@@ -84,6 +86,7 @@ export function DocumentsView({
   loadError,
   preview,
   printError,
+  dispatchControls,
   onFiltersChange,
   onSearch,
   onClearQuery,
@@ -175,6 +178,8 @@ export function DocumentsView({
         </WarningBanner>
       )}
 
+      {dispatchControls}
+
       {printError && (
         <WarningBanner tone="error">
           <div>
@@ -226,13 +231,16 @@ export function DocumentsView({
                   <div className="document-card__note">{t("documents.closedRequired")}</div>
                 )}
                 <div className="document-card__actions">
-                  {item.document_type === "label" && (
+                  {item.status === CONTAINER_STATUS.DISPATCHED && (
+                    <StatusChip status={t("documents.dispatched")} />
+                  )}
+                  {item.document_type === "label" && item.status !== CONTAINER_STATUS.DISPATCHED && (
                     <StatusChip status={item.label_printed
                       ? t("documents.labelPrinted")
                       : t("documents.labelNotPrinted")}
                     />
                   )}
-                  {item.document_type === "invoice" && (
+                  {item.document_type === "invoice" && item.status !== CONTAINER_STATUS.DISPATCHED && (
                     <StatusChip status={t("documents.invoiceSaved")} />
                   )}
                   <Button
@@ -342,6 +350,84 @@ export function DocumentsPanel() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [printError, setPrintError] = useState<PrintError | null>(null);
   const searchSequence = useRef(0);
+
+  const [confirming, setConfirming] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
+  const dispatchPending = useRef(false);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [failedRefreshList, setFailedRefreshList] = useState<Container[] | null>(null);
+
+  const canDispatch = containers.some((container) => {
+    if (container.dispatched_at || container.status === CONTAINER_STATUS.DISPATCHED) return false;
+    return container.container_kind === CONTAINER_KIND_RPO_GROUP
+      ? [container.direction, container.destination_index, container.delivery_method]
+        .every((field) => Boolean(field?.trim()))
+      : container.label_printed;
+  });
+
+  async function confirmDispatch() {
+    if (dispatchPending.current) return;
+    dispatchPending.current = true;
+    setDispatching(true);
+    setDispatchError(null);
+    setFailedRefreshList(null);
+    try {
+      const result = await dispatchShipments();
+      if (!result.ok) {
+        setDispatchError(result.error);
+        return;
+      }
+      const { dispatched_at, container_ids } = result.data;
+      if (dispatched_at !== null && container_ids.length > 0) {
+        const ids = new Set(container_ids);
+        const store = useAppStore.getState();
+        store.setContainers(store.containers.map((container) => ids.has(container.id)
+          ? { ...container, dispatched_at, status: CONTAINER_STATUS.DISPATCHED }
+          : container));
+        setItems((items) => items.map((item) => item.container_id != null && ids.has(item.container_id)
+          ? { ...item, dispatched_at, status: CONTAINER_STATUS.DISPATCHED }
+          : item));
+      }
+      if (!await loadContainers()) {
+        setFailedRefreshList(useAppStore.getState().containers);
+      }
+    } finally {
+      dispatchPending.current = false;
+      setDispatching(false);
+      setConfirming(false);
+    }
+  }
+
+  const dispatchControls = (
+    <>
+      {!canDispatch && containers.some((container) => container.dispatched_at) && (
+        <StatusChip status={t("documents.dispatched")} />
+      )}
+      {canDispatch && !confirming && (
+        <Button type="button" onClick={() => setConfirming(true)}>{t("documents.dispatch")}</Button>
+      )}
+      {confirming && (
+        <WarningBanner tone="warning">
+          <div>{t("documents.dispatchConfirmText")}</div>
+          <div className="ui-modal__footer">
+            <Button type="button" disabled={dispatching} onClick={() => void confirmDispatch()}>
+              {t("documents.dispatchConfirm")}
+            </Button>
+            <Button type="button" disabled={dispatching} onClick={() => setConfirming(false)}>
+              {t("documents.dispatchCancel")}
+            </Button>
+          </div>
+        </WarningBanner>
+      )}
+      {dispatchError && (
+        <WarningBanner tone="error">{t("documents.dispatchErrorPrefix")}: {dispatchError}</WarningBanner>
+      )}
+      {failedRefreshList === containers && (
+        <WarningBanner tone="warning">{t("documents.dispatchRefreshError")}</WarningBanner>
+      )}
+    </>
+  );
+
 
   const performSearch = async (nextFilters: DocumentFilters, nextOffset = 0) => {
     // RS-014: параметры конкретного поиска зафиксированы до первого await.
@@ -492,6 +578,7 @@ export function DocumentsPanel() {
       loadError={loadError}
       preview={preview}
       printError={printError}
+      dispatchControls={dispatchControls}
       onFiltersChange={updateFilters}
       onSearch={() => void performSearch(filtersRef.current, 0)}
       onClearQuery={clearQuery}

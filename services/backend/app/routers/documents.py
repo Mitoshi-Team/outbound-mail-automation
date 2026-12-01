@@ -22,7 +22,7 @@ from typing import NamedTuple, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
-from sqlalchemy import BigInteger, String, case, cast, func, literal, select, text, union_all
+from sqlalchemy import BigInteger, String, and_, case, cast, func, literal, or_, select, text, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,7 +40,7 @@ from app.rendering import (
 )
 from app.routers.containers import _get_container_locked
 from app.routers.dispatch_plan import check_direction
-from app.schemas import DocumentsListOut, DocumentItemOut
+from app.schemas import DispatchOut, DocumentsListOut, DocumentItemOut
 
 router = APIRouter(prefix="/api/documents", tags=["3. Документы и вывоз"])
 
@@ -257,6 +257,7 @@ async def list_documents(
         Container.barcode.label("barcode"),
         Container.direction.label("direction"),
         container_formed_at.label("formed_at"),
+        Container.dispatched_at.label("dispatched_at"),
         cast(None, BigInteger).label("invoice_id"),
         cast(None, String).label("number"),
         Container.id.label("sort_id"),
@@ -266,11 +267,12 @@ async def list_documents(
         literal("invoice").label("document_type"),
         cast(None, BigInteger).label("container_id"),
         cast(None, String).label("container_kind"),
-        literal("printed").label("status"),
+        case((OutgoingInvoice.dispatched_at.is_not(None), "dispatched"), else_="printed").label("status"),
         literal(False).label("label_printed"),
         cast(None, String).label("barcode"),
         OutgoingInvoice.trip_destination.label("direction"),
         OutgoingInvoice.formed_at.label("formed_at"),
+        OutgoingInvoice.dispatched_at.label("dispatched_at"),
         OutgoingInvoice.id.label("invoice_id"),
         OutgoingInvoice.number.label("number"),
         OutgoingInvoice.id.label("sort_id"),
@@ -317,6 +319,7 @@ async def list_documents(
                 documents.c.barcode,
                 documents.c.direction,
                 documents.c.formed_at,
+                documents.c.dispatched_at,
                 documents.c.invoice_id,
                 documents.c.number,
             )
@@ -493,27 +496,25 @@ async def reprint_f16(container_id: int, session: AsyncSession = Depends(get_ses
     )
 
 
+async def _dispatch_candidates(session: AsyncSession, *, lock: bool = False) -> list[Container]:
+    """BR-029: один состав для текущей ф.23а и передачи водителю."""
+    group = Container.container_kind == RPO_GROUP_KIND
+    route_fields = (Container.direction, Container.destination_index, Container.delivery_method)
+    has_route = and_(*(func.length(func.trim(field)) > 0 for field in route_fields))
+    stmt = select(Container).where(
+        Container.dispatched_at.is_(None),
+        Container.status != "dispatched",
+        or_(and_(~group, Container.label_printed.is_(True)), and_(group, has_route)),
+    ).order_by(Container.id)
+    if lock:
+        stmt = stmt.with_for_update()
+    return list((await session.scalars(stmt)).all())
+
+
 async def _outgoing_invoice_content(
-    session: AsyncSession,
+    session: AsyncSession, containers: Sequence[Container],
 ) -> tuple[list[InvoiceColumn], str, list[dict[str, object]]]:
-    """Количества, адресат и фактический состав ф.23а; история здесь не пишется."""
-    # BR-029: физическая ёмкость сформирована, когда напечатан её ярлык;
-    # открытие и сброс ярлыка после возврата исключают её из накладной. Группы
-    # РПО не имеют ярлыков и учитываются всегда, включая открытые.
-    containers = (
-        (
-            await session.execute(
-                select(Container)
-                .where(
-                    Container.label_printed.is_(True)
-                    | (Container.container_kind == RPO_GROUP_KIND)
-                )
-                .order_by(Container.id)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    """Количества, адресат и фактический состав текущего рейса."""
     container_ids = [container.id for container in containers]
     if container_ids:
         # Вложения черновиков не должны оставаться в количествах отправлений.
@@ -645,7 +646,7 @@ async def _save_outgoing_invoice(
             select(OutgoingInvoice).order_by(OutgoingInvoice.id.desc()).limit(1)
         )
     ).scalar_one_or_none()
-    if latest is not None and latest.snapshot_json == snapshot_json:
+    if latest is not None and latest.dispatched_at is None and latest.snapshot_json == snapshot_json:
         return latest
 
     # Хеш ключа версии, а не глобальный хеш содержимого: предыдущий ID сохраняет
@@ -668,16 +669,13 @@ async def _save_outgoing_invoice(
         snapshot_json=snapshot_json,
         snapshot_hash=snapshot_hash,
     )
-    session.add(invoice)
     try:
-        await session.flush()
-        invoice.number = (
-            f"{INVOICE_NUMBER_PREFIX}{invoice.id:0{INVOICE_NUMBER_ID_DIGITS}d}"
-        )
-        await session.commit()
+        async with session.begin_nested():
+            session.add(invoice)
+            await session.flush()
+            invoice.number = f"{INVOICE_NUMBER_PREFIX}{invoice.id:0{INVOICE_NUMBER_ID_DIGITS}d}"
     except IntegrityError:
         # Другой запрос мог успешно сохранить ту же версию между SELECT и INSERT.
-        await session.rollback()
         existing = (
             await session.execute(
                 select(OutgoingInvoice).where(OutgoingInvoice.snapshot_hash == snapshot_hash)
@@ -692,7 +690,7 @@ async def _save_outgoing_invoice(
 @router.get("/outgoing-invoice", response_class=HTMLResponse)
 async def outgoing_invoice(session: AsyncSession = Depends(get_session)) -> HTMLResponse:
     """Live-preview текущей ф.23а; совместимый GET не создаёт запись истории."""
-    columns, trip_destination, _ = await _outgoing_invoice_content(session)
+    columns, trip_destination, _ = await _outgoing_invoice_content(session, await _dispatch_candidates(session))
     return HTMLResponse(
         render_invoice_html(columns=columns, trip_destination=trip_destination)
     )
@@ -703,14 +701,56 @@ async def print_outgoing_invoice(
     session: AsyncSession = Depends(get_session),
 ) -> HTMLResponse:
     """Первичная печать фиксирует дату, номер и содержимое накладной (SC-007)."""
-    columns, trip_destination, composition = await _outgoing_invoice_content(session)
+    if session.get_bind().dialect.name == "sqlite":
+        await session.execute(text("BEGIN IMMEDIATE"))
+    containers = await _dispatch_candidates(session, lock=True)
+    columns, trip_destination, composition = await _outgoing_invoice_content(session, containers)
     invoice = await _save_outgoing_invoice(
         session,
         columns=columns,
         trip_destination=trip_destination,
         composition=composition,
     )
+    await session.commit()
     return HTMLResponse(_render_saved_invoice(invoice, reprint=False))
+
+
+@router.post("/dispatch", response_model=DispatchOut)
+async def dispatch_containers(session: AsyncSession = Depends(get_session)) -> DispatchOut:
+    """Фиксирует накладную текущего рейса и передачу её ёмкостей одной транзакцией."""
+    if session.get_bind().dialect.name == "sqlite":
+        await session.execute(text("BEGIN IMMEDIATE"))
+    containers = await _dispatch_candidates(session, lock=True)
+    if not containers:
+        last = await session.scalar(
+            select(OutgoingInvoice)
+            .where(OutgoingInvoice.dispatched_at.is_not(None))
+            .order_by(OutgoingInvoice.dispatched_at.desc(), OutgoingInvoice.id.desc())
+            .limit(1)
+        )
+        ids = (
+            [row["container_id"] for row in json.loads(last.snapshot_json)["composition"]]
+            if last is not None else []
+        )
+        return DispatchOut(
+            dispatched_at=last.dispatched_at if last else None,
+            containers_count=len(ids), already_dispatched=True, container_ids=ids,
+        )
+
+    columns, destination, composition = await _outgoing_invoice_content(session, containers)
+    invoice = await _save_outgoing_invoice(
+        session, columns=columns, trip_destination=destination, composition=composition,
+    )
+    now = datetime.now()
+    invoice.dispatched_at = now
+    for container in containers:
+        container.dispatched_at = now
+        container.status = "dispatched"
+    await session.commit()
+    ids = [container.id for container in containers]
+    return DispatchOut(
+        dispatched_at=now, containers_count=len(ids), already_dispatched=False, container_ids=ids,
+    )
 
 
 @router.get("/outgoing-invoice/{invoice_id}", response_class=HTMLResponse)

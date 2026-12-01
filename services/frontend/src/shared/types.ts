@@ -18,6 +18,7 @@ export const SHIPMENT_STATUS = {
   FOUND: "найдено",
   ATTACHED: "вложено",
   DOCS_READY: "документы готовы",
+  DISPATCHED: "отправлено",
 } as const;
 
 export type ShipmentStatus = (typeof SHIPMENT_STATUS)[keyof typeof SHIPMENT_STATUS];

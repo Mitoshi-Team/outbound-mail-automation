@@ -143,3 +143,14 @@ export function reprintF16(containerId: number): Promise<PrintResult> {
     }),
   );
 }
+
+export async function dispatchShipments() {
+  try {
+    const { data, error } = await api.POST("/api/documents/dispatch", {});
+    return error === undefined && data
+      ? { ok: true as const, data }
+      : { ok: false as const, error: extractDetail(error) };
+  } catch (error) {
+    return { ok: false as const, error: extractDetail(error) };
+  }
+}

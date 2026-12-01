@@ -65,6 +65,7 @@ class ContainerOut(BaseModel):
     max_weight_g: int | None = None
     status: str
     label_printed: bool = False
+    dispatched_at: datetime | None = None
     items: list[ContainerItemOut] = []
 
 
@@ -121,8 +122,16 @@ class DocumentItemOut(BaseModel):
     # Реквизиты сохранённой накладной; у ярлыка/ф.16 — NULL.
     invoice_id: int | None = None
     number: str | None = None
+    dispatched_at: datetime | None = None
 
 
 class DocumentsListOut(BaseModel):
     total: int
     items: list[DocumentItemOut]
+
+
+class DispatchOut(BaseModel):
+    dispatched_at: datetime | None = None
+    containers_count: int
+    already_dispatched: bool
+    container_ids: list[int]

@@ -77,11 +77,13 @@ export function ContainerActionsView({
   const matrixReason = shipment ? attachmentMatrixReason(container, shipment) : null;
   // Состояние и явные запреты BR-005/006 блокируют кнопку до запроса; полный
   // расчёт категории нового состава остаётся на бэкенде (409 detail показывается).
-  const disabledReason = !shipment
-    ? t("containers.noShipment")
-    : container.status !== CONTAINER_STATUS.OPEN
-      ? t("containers.closed")
-      : alreadyInside
+  const disabledReason = container.status === CONTAINER_STATUS.DISPATCHED
+    ? t("containers.dispatched")
+    : !shipment
+      ? t("containers.noShipment")
+      : container.status !== CONTAINER_STATUS.OPEN
+        ? t("containers.closed")
+        : alreadyInside
         ? t("containers.alreadyInside")
         : attached
           ? t("containers.attachedElsewhere")
@@ -100,9 +102,9 @@ export function ContainerActionsView({
         >
           {t("containers.addItem")}
         </Button>
-        {alreadyInside && (
-          // Отправление в этой ёмкости — можно вернуть (изменение состава, спека
-          // containers: для закрытой ёмкости бэкенд сбросит «ярлык напечатан»)
+        {alreadyInside && container.status !== CONTAINER_STATUS.DISPATCHED && (
+          // Отправление в этой ёмкости — можно вернуть до вывоза (BR-028);
+          // после передачи водителю изменение состава запрещено.
           <Button type="button" variant="secondary" onClick={onRemove}>
             {t("containers.removeItem")}
           </Button>

@@ -69,7 +69,7 @@ class Container(Base):
     tara_weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     weight_g: Mapped[int] = mapped_column(BigInteger, default=0)
     max_weight_g: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed
+    status: Mapped[str] = mapped_column(String(30), default="open")  # open / closed / dispatched
     # «Ярлык напечатан» (спека documents, «Первичная печать ярлыка») — повторная
     # печать флаг не снимает (RS-012: мутация идемпотентна)
     label_printed: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -79,6 +79,7 @@ class Container(Base):
     # У группы РПО нет ярлыка: дата её ф.16 хранится отдельно и используется поиском.
     # NULL у старых записей — факт первичной печати ф.16 раньше не сохранялся.
     f16_formed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ContainerItem(Base):
@@ -128,3 +129,4 @@ class OutgoingInvoice(Base):
     trip_destination: Mapped[str] = mapped_column(String(255), nullable=False)
     snapshot_json: Mapped[str] = mapped_column(String, nullable=False)
     snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

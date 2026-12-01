@@ -881,6 +881,28 @@
         }
       }
     },
+    "/api/documents/dispatch": {
+      "post": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Dispatch Containers",
+        "description": "Фиксирует накладную текущего рейса и передачу её ёмкостей одной транзакцией.",
+        "operationId": "dispatch_containers_api_documents_dispatch_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents/outgoing-invoice/{invoice_id}": {
       "get": {
         "tags": [
@@ -1370,6 +1392,18 @@
             "title": "Label Printed",
             "default": false
           },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ContainerItemOut"
@@ -1408,6 +1442,44 @@
           "containers"
         ],
         "title": "ContainersListOut"
+      },
+      "DispatchOut": {
+        "properties": {
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
+          "containers_count": {
+            "type": "integer",
+            "title": "Containers Count"
+          },
+          "already_dispatched": {
+            "type": "boolean",
+            "title": "Already Dispatched"
+          },
+          "container_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Container Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "containers_count",
+          "already_dispatched",
+          "container_ids"
+        ],
+        "title": "DispatchOut"
       },
       "DispatchPlanOut": {
         "properties": {
@@ -1541,6 +1613,18 @@
               }
             ],
             "title": "Number"
+          },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
           }
         },
         "type": "object",

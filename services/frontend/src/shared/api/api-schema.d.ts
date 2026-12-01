@@ -317,6 +317,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dispatch Containers
+         * @description Фиксирует накладную текущего рейса и передачу её ёмкостей одной транзакцией.
+         */
+        post: operations["dispatch_containers_api_documents_dispatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/outgoing-invoice/{invoice_id}": {
         parameters: {
             query?: never;
@@ -484,6 +504,8 @@ export interface components {
              * @default false
              */
             label_printed: boolean;
+            /** Dispatched At */
+            dispatched_at?: string | null;
             /**
              * Items
              * @default []
@@ -496,6 +518,17 @@ export interface components {
             total: number;
             /** Containers */
             containers: components["schemas"]["ContainerOut"][];
+        };
+        /** DispatchOut */
+        DispatchOut: {
+            /** Dispatched At */
+            dispatched_at?: string | null;
+            /** Containers Count */
+            containers_count: number;
+            /** Already Dispatched */
+            already_dispatched: boolean;
+            /** Container Ids */
+            container_ids: number[];
         };
         /** DispatchPlanOut */
         DispatchPlanOut: {
@@ -538,6 +571,8 @@ export interface components {
             invoice_id?: number | null;
             /** Number */
             number?: string | null;
+            /** Dispatched At */
+            dispatched_at?: string | null;
         };
         /** DocumentsListOut */
         DocumentsListOut: {
@@ -1190,6 +1225,26 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                };
+            };
+        };
+    };
+    dispatch_containers_api_documents_dispatch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispatchOut"];
                 };
             };
         };

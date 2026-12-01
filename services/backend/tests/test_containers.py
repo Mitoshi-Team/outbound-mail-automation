@@ -303,3 +303,69 @@ def test_create_container_unknown_kind_without_limit_rejected(client: TestClient
     )
     assert res.status_code == 200, res.text
     assert res.json()["max_weight_g"] == 3_000
+
+
+# Issue #31: после вывоза состав и реквизиты менять нельзя (BR-028)
+def _dispatched_container(client: TestClient) -> int:
+    """Сформированная ёмкость, переданная водителю (печать ярлыка → dispatch)."""
+    container_id = create_container(client)
+    assert client.post(
+        f"/api/containers/{container_id}/items",
+        json={"shipment_barcode": "IN261116000001", "weight_g": 1_000},
+    ).status_code == 200
+    close_container(client, container_id)
+    assert client.post(f"/api/documents/containers/{container_id}/label").status_code == 200
+    assert client.post("/api/documents/dispatch").status_code == 200
+    return container_id
+
+
+def test_adding_item_to_dispatched_container_rejected(client: TestClient) -> None:
+    """WHEN состав ёмкости меняется после вывоза THEN 409 с причиной (BR-028)."""
+    container_id = _dispatched_container(client)
+    before = next(
+        c for c in client.get("/api/containers").json()["containers"] if c["id"] == container_id
+    )
+    res = client.post(
+        f"/api/containers/{container_id}/items",
+        json={"shipment_barcode": "IN261116000002", "weight_g": 1_000},
+    )
+    assert res.status_code == 409, res.text
+    assert "передана водителю" in res.json()["detail"]
+    after = next(
+        c for c in client.get("/api/containers").json()["containers"] if c["id"] == container_id
+    )
+    assert after == before
+
+
+def test_removing_item_from_dispatched_container_rejected(client: TestClient) -> None:
+    """Выдать отправление можно только до вывоза (SC-005 шаг 2, BR-028)."""
+    container_id = _dispatched_container(client)
+    before = next(
+        c for c in client.get("/api/containers").json()["containers"] if c["id"] == container_id
+    )
+    res = client.delete(f"/api/containers/{container_id}/items/IN261116000001")
+    assert res.status_code == 409, res.text
+    assert "BR-028" in res.json()["detail"]
+    after = next(
+        c for c in client.get("/api/containers").json()["containers"] if c["id"] == container_id
+    )
+    assert after == before
+
+
+def test_details_of_dispatched_container_rejected(client: TestClient) -> None:
+    """Смена реквизитов после вывоза тоже запрещена (tasks.md #31)."""
+    container_id = _dispatched_container(client)
+    res = client.put(
+        f"/api/containers/{container_id}/details",
+        json={"tara_model": "П-II-02"},
+    )
+    assert res.status_code == 409, res.text
+    assert "BR-028" in res.json()["detail"]
+
+
+def test_closing_dispatched_container_has_clear_reason(client: TestClient) -> None:
+    """Повторное закрытие после вывоза объясняет причину, а не «уже закрыта» (RS-012)."""
+    container_id = _dispatched_container(client)
+    res = client.post(f"/api/containers/{container_id}/close")
+    assert res.status_code == 409, res.text
+    assert "BR-028" in res.json()["detail"]

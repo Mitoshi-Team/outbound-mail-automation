@@ -8,13 +8,13 @@ vi.mock("../shared/api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn() },
 }));
 vi.mock("../containers/containerActions", () => ({
-  loadContainers: vi.fn().mockResolvedValue(undefined),
+  loadContainers: vi.fn().mockResolvedValue(true),
 }));
 
 import { loadContainers } from "../containers/containerActions";
 import { api } from "../shared/api/client";
 import { useAppStore } from "../store/useAppStore";
-import type { DocumentItem } from "../shared/types";
+import type { Container, DocumentItem } from "../shared/types";
 import { DocumentsPanel } from "./DocumentsPanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -65,7 +65,7 @@ describe("DocumentsPanel — поиск и повторная печать (issu
   beforeEach(async () => {
     getMock.mockReset();
     postMock.mockReset();
-    loadContainersMock.mockReset().mockResolvedValue(undefined);
+    loadContainersMock.mockReset().mockResolvedValue(true);
     getMock.mockResolvedValue({
       data: { total: 1, items: [invoiceDocument] },
       error: undefined,
@@ -428,6 +428,7 @@ describe("DocumentsPanel — поиск и повторная печать (issu
       if (action === "label") {
         loadContainersMock.mockImplementation(async () => {
           useAppStore.getState().setContainers([]);
+          return true;
         });
       }
       postMock.mockResolvedValue({
@@ -458,5 +459,44 @@ describe("DocumentsPanel — поиск и повторная печать (issu
     const secondPageIdentifier = secondPageDocument.number ?? secondPageDocument.barcode ?? "";
     expect(results).toContain(secondPageIdentifier);
     expect(results).not.toContain(draftNumber);
+  });
+
+  it("подтверждает вывоз один раз и разрешает следующий рейс после ошибки чтения", async () => {
+    const ready: Container = {
+      id: 7, container_kind: "ящик", status: "closed", label_printed: true,
+      weight_g: 4000, tara_weight_g: 0, items: [],
+    };
+    await act(async () => useAppStore.getState().setContainers([ready]));
+    loadContainersMock.mockResolvedValueOnce(false);
+    postMock.mockResolvedValueOnce({
+      data: {
+        dispatched_at: "2026-11-30T10:00:00", containers_count: 1,
+        already_dispatched: false, container_ids: [ready.id],
+      },
+      error: undefined,
+    } as never);
+
+    await act(async () => findButton(host, "Передать водителю").click());
+    expect(postMock).not.toHaveBeenCalled();
+    await act(async () => findButton(host, "Отменить").click());
+    expect(postMock).not.toHaveBeenCalled();
+    await act(async () => findButton(host, "Передать водителю").click());
+    await act(async () => {
+      const confirm = findButton(host, "Передать");
+      confirm.click();
+      confirm.click();
+    });
+    await settle();
+
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(postMock).toHaveBeenCalledWith("/api/documents/dispatch", {});
+    expect(useAppStore.getState().containers[0].status).toBe("dispatched");
+    expect(host.textContent).toContain("Не удалось обновить список ёмкостей");
+    expect(() => findButton(host, "Передать водителю")).toThrow();
+
+    const [dispatched] = useAppStore.getState().containers;
+    await act(async () => useAppStore.getState().setContainers([dispatched, { ...ready, id: 8 }]));
+    expect(findButton(host, "Передать водителю")).toBeTruthy();
+    expect(host.textContent).not.toContain("Не удалось обновить список ёмкостей");
   });
 });

@@ -66,6 +66,8 @@ _COLUMNS_TO_ADD: list[tuple[str, str, str]] = [
     ("containers", "label_formed_at", "TIMESTAMP"),
     # Дата ф.16 отдельна от ярлыка. Бэкфилла нет: прошлые печати ф.16 не фиксировались.
     ("containers", "f16_formed_at", "TIMESTAMP"),
+    ("containers", "dispatched_at", "TIMESTAMP"),
+    ("outgoing_invoices", "dispatched_at", "TIMESTAMP"),
 ]
 
 
