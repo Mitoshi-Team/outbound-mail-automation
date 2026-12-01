@@ -263,11 +263,13 @@ export function DocumentsPanel() {
   const candidates = containers.filter(
     (c) => c.label_printed || c.container_kind === CONTAINER_KIND_RPO_GROUP,
   );
-  // Ревью krangras #31: если POST успешен, показываем «Отправлено» даже при ошибке
-  // обновления списка (RS-020) — иначе кнопка появляется снова.
+  // Ревью krangras #31 (RS-020): успех вывоза определяем по ответу POST.
+  // Даже если GET после POST упал, «Передать водителю» больше не показываем;
+  // после успешного обновления списка кнопка не вернётся для вывезенных кандидатов.
   const allDispatched =
     candidates.length > 0 &&
-    candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED);
+    (dispatchState.dispatchedAt !== null ||
+      candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED));
 
   const printLabel = async (containerId: number, reprint: boolean) => {
     const result = reprint
@@ -344,7 +346,7 @@ export function DocumentsPanel() {
       } catch {
         setDispatchState((s) => ({
           ...s,
-          error: "Вывоз подтверждён. Обновите страницу, если список не изменился.",
+          error: "Вывоз подтверждён, но список не обновился. Обновите страницу, чтобы увидеть статус «Отправлено».",
         }));
       }
     } finally {
