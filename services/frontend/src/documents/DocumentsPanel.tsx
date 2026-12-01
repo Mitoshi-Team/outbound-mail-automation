@@ -268,8 +268,7 @@ export function DocumentsPanel() {
   // после успешного обновления списка кнопка не вернётся для вывезенных кандидатов.
   const allDispatched =
     candidates.length > 0 &&
-    (dispatchState.dispatchedAt !== null ||
-      candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED));
+    candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED);
 
   const printLabel = async (containerId: number, reprint: boolean) => {
     const result = reprint
