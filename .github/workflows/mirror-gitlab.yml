@@ -23,16 +23,11 @@ jobs:
           git config user.email "mirror-bot@users.noreply.github.com"
           git remote add gitlab "https://sser1to:${{ secrets.GITLAB_TOKEN }}@${GITLAB_URL}"
 
-          # Временная диагностика: чем расходятся dev на GitHub и GitLab
-          git fetch gitlab dev --depth=200 || echo "::warning::fetch dev с GitLab не удался"
-          echo "=== Есть на GitLab dev, нет на GitHub dev ==="
-          git log --oneline --no-decorate origin/dev..gitlab/dev 2>/dev/null || true
-          echo "=== Файлы на GitLab dev ==="
-          git ls-tree -r --name-only gitlab/dev 2>/dev/null | head -30
-          echo "=== Diff GitLab dev -> GitHub dev (сводка) ==="
-          git diff --stat gitlab/dev origin/dev 2>/dev/null | tail -10
-          echo "=== Есть на GitHub dev, нет на GitLab dev ==="
-          git log --oneline --no-decorate gitlab/dev..origin/dev 2>/dev/null || true
+          # dev: разовый force — GitLab-репозиторий инициализировали отдельным
+          # Initial commit, его dev разошёлся по истории с GitHub (RG-006:
+          # источник истины — GitHub, зеркало однонаправленное). После
+          # перезаписи дальнейшие push идут fast-forward, шаг не помешает.
+          git push gitlab --force origin/dev:refs/heads/dev || echo "::warning::dev на GitLab не перезаписан (см. лог)"
 
           # Все ветки (main — защищена на GitLab, поэтому отдельно, без --force)
           git push gitlab --all || echo "::warning::git push --all частично не прошёл (см. лог)"
