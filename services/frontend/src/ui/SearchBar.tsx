@@ -13,10 +13,28 @@ type Props = {
   invalid?: boolean;
   onClear?: () => void;
   focusShortcut?: string;
+  submitLabel?: string;
+  loadingLabel?: string;
+  clearLabel?: string;
+  autoFocus?: boolean;
 };
 
 /** Глобальный вход оператора: сканер передаёт ШИ как текст, ручной ввод — равнозначен. */
-export function SearchBar({ value, onChange, onSubmit, placeholder, isLoading = false, disabled = false, invalid = false, onClear, focusShortcut }: Props) {
+export function SearchBar({
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  isLoading = false,
+  disabled = false,
+  invalid = false,
+  onClear,
+  focusShortcut,
+  submitLabel = "Проверить",
+  loadingLabel = "Поиск…",
+  clearLabel = "Очистить",
+  autoFocus = true,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -59,14 +77,14 @@ export function SearchBar({ value, onChange, onSubmit, placeholder, isLoading = 
         readOnly={disabled}
         autoComplete="off"
         spellCheck={false}
-        autoFocus
+        autoFocus={autoFocus}
       />
       <Button type="submit" disabled={disabled || isLoading}>
-        {isLoading ? "Поиск…" : "Проверить"}
+        {isLoading ? loadingLabel : submitLabel}
       </Button>
       {onClear && value.trim().length > 0 && (
         <Button type="button" variant="secondary" onClick={handleClear} disabled={disabled}>
-          Очистить
+          {clearLabel}
         </Button>
       )}
     </form>

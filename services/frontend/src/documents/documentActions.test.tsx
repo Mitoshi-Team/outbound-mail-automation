@@ -1,4 +1,4 @@
-﻿import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // API-клиент замокан: сети в unit-тестах нет (RT-009)
@@ -11,61 +11,107 @@ vi.mock("../containers/containerActions", () => ({
 }));
 
 import { api } from "../shared/api/client";
-import type { Container } from "../shared/types";
+import type { DocumentItem } from "../shared/types";
 import { DocumentsView } from "./DocumentsPanel";
 import {
-  dispatchShipments,
   documentTitleFromHtml,
   loadOutgoingInvoice,
   printContainerLabel,
   printF16,
+  printOutgoingInvoice,
   reprintContainerLabel,
   reprintF16,
+  reprintOutgoingInvoice,
+  searchDocuments,
 } from "./documentActions";
 import { applyPageTitle } from "./pageTitle";
 
 const getMock = vi.mocked(api.GET);
 const postMock = vi.mocked(api.POST);
 
-const closedContainer = {
-  id: 7,
+const labelDocument: DocumentItem = {
+  document_type: "label",
+  container_id: 7,
   barcode: "8200000000000007",
   direction: "Москва 101000",
-  category: "заказная",
   container_kind: "ящик",
-  content_kind: "С рег. отправлениями",
-  tara_model: null,
-  tara_number: null,
-  seal_number: null,
-  tara_weight_g: 0,
-  weight_g: 4000,
-  max_weight_g: 10000,
   status: "closed",
   label_printed: false,
-  items: [],
-} as unknown as Container;
+  formed_at: "2026-11-30T10:00:00Z",
+};
 
-// BR-004: виртуальная группа РПО — ф.16 доступна и без закрытия
-const rpoGroup = {
-  id: 9,
+const f16Document: DocumentItem = {
+  document_type: "f16",
+  container_id: 9,
   barcode: "8200000000000009",
-  direction: null,
-  category: "сборная",
+  direction: "Екатеринбург 620000",
   container_kind: "группа РПО",
-  content_kind: "С рег. отправлениями",
-  tara_model: "Без тары",
-  tara_number: null,
-  seal_number: null,
-  tara_weight_g: 0,
-  weight_g: 503_000,
-  max_weight_g: null,
   status: "open",
   label_printed: false,
-  items: [],
-} as unknown as Container;
+  formed_at: "2026-11-30T11:00:00Z",
+};
+
+const invoiceDocument: DocumentItem = {
+  document_type: "invoice",
+  invoice_id: 12,
+  number: "8300000000000012",
+  direction: "Москва 101000",
+  label_printed: false,
+  formed_at: "2026-11-30T12:00:00Z",
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("Поиск ранее сформированных документов (issue #32)", () => {
+  it("передаёт ШИ/номер, обе даты, направление и первую страницу в GET /api/documents", async () => {
+    getMock.mockResolvedValueOnce({
+      data: { total: 1, items: [labelDocument] },
+      error: undefined,
+    } as never);
+
+    const result = await searchDocuments({
+      q: " 8200000000000007 ",
+      date_from: "2026-11-01",
+      date_to: "2026-11-30",
+      direction: " Москва ",
+    });
+
+    expect(result).toEqual({ ok: true, total: 1, items: [labelDocument] });
+    expect(getMock).toHaveBeenCalledWith("/api/documents", {
+      params: {
+        query: {
+          q: "8200000000000007",
+          date_from: "2026-11-01",
+          date_to: "2026-11-30",
+          direction: "Москва",
+          limit: 50,
+          offset: 0,
+        },
+      },
+    });
+  });
+
+  it("пустые реквизиты не отправляет; пустая выдача — успешный результат", async () => {
+    getMock.mockResolvedValueOnce({ data: { total: 0, items: [] }, error: undefined } as never);
+
+    const result = await searchDocuments({ q: " ", date_from: "", date_to: "", direction: " " });
+
+    expect(result).toEqual({ ok: true, total: 0, items: [] });
+    expect(getMock).toHaveBeenCalledWith("/api/documents", {
+      params: {
+        query: {
+          q: undefined,
+          date_from: undefined,
+          date_to: undefined,
+          direction: undefined,
+          limit: 50,
+          offset: 0,
+        },
+      },
+    });
+  });
 });
 
 describe("Печать ярлыка ёмкости (спека documents, SC-006)", () => {
@@ -115,12 +161,10 @@ describe("Ошибка печати — документ не теряется (
   });
 
   it("повтор печати после сбоя завершается успехом (SC-008: печать перезапускается)", async () => {
-    // Первая попытка — принтер недоступен
     postMock.mockResolvedValueOnce({ data: undefined, error: { detail: "принтер недоступен" } } as never);
     const failed = await printContainerLabel(7);
     expect(failed.ok).toBe(false);
 
-    // Оператор жмёт «Повторить печать» — тот же вызов повторяется
     postMock.mockResolvedValueOnce({ data: "<html>Ярлык</html>", error: undefined } as never);
     const retried = await printContainerLabel(7);
 
@@ -128,7 +172,7 @@ describe("Ошибка печати — документ не теряется (
     expect(postMock).toHaveBeenCalledTimes(2);
   });
 
-  it("накладная ф.23а — GET outgoing-invoice; ошибка отдаёт причину (SC-008)", async () => {
+  it("live-preview ф.23а — исходный GET; ошибка отдаёт причину (SC-008)", async () => {
     getMock.mockResolvedValueOnce({ data: undefined, error: { detail: "БД недоступна" } } as never);
     const failed = await loadOutgoingInvoice();
     expect(failed).toEqual({ ok: false, error: "БД недоступна" });
@@ -137,6 +181,29 @@ describe("Ошибка печати — документ не теряется (
     const ok = await loadOutgoingInvoice();
     expect(ok).toEqual({ ok: true, html: "<html>ф.23а</html>" });
     expect(getMock).toHaveBeenCalledWith("/api/documents/outgoing-invoice", { parseAs: "text" });
+  });
+});
+
+describe("Ф.23а: первичная печать и сохранённые версии (issue #32)", () => {
+  it("первичная печать — POST и сохранение снимка накладной", async () => {
+    postMock.mockResolvedValueOnce({ data: "<html>ф.23а</html>", error: undefined } as never);
+
+    const result = await printOutgoingInvoice();
+
+    expect(result).toEqual({ ok: true, html: "<html>ф.23а</html>" });
+    expect(postMock).toHaveBeenCalledWith("/api/documents/outgoing-invoice", { parseAs: "text" });
+  });
+
+  it("открытие и повторная печать — GET конкретной сохранённой версии", async () => {
+    getMock.mockResolvedValueOnce({ data: "<html>ф.23а · копия</html>", error: undefined } as never);
+
+    const result = await reprintOutgoingInvoice(12);
+
+    expect(result).toEqual({ ok: true, html: "<html>ф.23а · копия</html>" });
+    expect(getMock).toHaveBeenCalledWith("/api/documents/outgoing-invoice/{invoice_id}", {
+      params: { path: { invoice_id: 12 } },
+      parseAs: "text",
+    });
   });
 });
 
@@ -188,233 +255,92 @@ describe("Имя файла «Сохранить как PDF» (issue #21: пре
   });
 });
 
-describe("Передача водителю (issue #31, BR-012)", () => {
-  it("успешный POST возвращает дату рейса и признак повтора", async () => {
-    postMock.mockResolvedValueOnce({
-      data: { dispatched_at: "2026-11-30T10:00:00", containers_count: 2, already_dispatched: false },
-      error: undefined,
-    } as never);
-
-    const result = await dispatchShipments();
-    expect(postMock).toHaveBeenCalledWith("/api/documents/dispatch", {});
-    expect(result).toEqual({
-      ok: true,
-      dispatchedAt: "2026-11-30T10:00:00",
-      containersCount: 2,
-      alreadyDispatched: false,
-    });
-  });
-
-  it("ошибка API — причина без изменения состояния", async () => {
-    postMock.mockResolvedValueOnce({
-      data: undefined,
-      error: { status: 409, detail: "нет сформированной почты" },
-    } as never);
-    const result = await dispatchShipments();
-    expect(result).toEqual({ ok: false, error: "нет сформированной почты" });
-  });
-});
-
-describe("Панель документов (рабочее место, SC-008)", () => {
+describe("Панель документов (рабочее место, SC-006/SC-007/SC-008)", () => {
   const noop = () => undefined;
+  const filters = { q: "", date_from: "", date_to: "", direction: "" };
+  const baseProps: Parameters<typeof DocumentsView>[0] = {
+    items: [],
+    total: 0,
+    offset: 0,
+    filters,
+    isLoading: false,
+    loadError: null,
+    preview: null,
+    printError: null,
+    onFiltersChange: noop,
+    onSearch: noop,
+    onClearQuery: noop,
+    onResetFilters: noop,
+    onPageChange: noop,
+    onOpenDocument: noop,
+    onPrintDocument: noop,
+    onPrintInvoice: noop,
+    onRetry: noop,
+    onClosePreview: noop,
+  };
+  const renderDocuments = (overrides: Partial<Parameters<typeof DocumentsView>[0]> = {}) =>
+    renderToStaticMarkup(<DocumentsView {...baseProps} {...overrides} />);
 
-  it("для закрытой ёмкости доступна печать ярлыка; накладная — всегда", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[closedContainer]}
-        preview={null}
-        rpoGroups={[]}
-        printError={null}
-        candidatesCount={0}
-        allDispatched={false}
-        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
+  it("карточка закрытой ёмкости содержит реквизиты и печать ярлыка", () => {
+    const html = renderDocuments({ items: [labelDocument], total: 1 });
 
     expect(html).toContain("Документы и вывоз");
-    expect(html).toContain("Накладная ф.23а");
+    expect(html).toContain("Накладная ф.23а (вся исходящая почта)");
     expect(html).toContain("Печать ярлыка");
     expect(html).toContain("Москва 101000");
-    // Кнопки документа — отдельной строкой-футером карточки, не «после текста»
+    expect(html).toContain("8200000000000007");
     expect(html).toContain("document-card__actions");
   });
 
-  it("нет закрытых ёмкостей — подсказка вместо пустой панели", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[]}
-        preview={null}
-        rpoGroups={[]}
-        printError={null}
-        candidatesCount={0}
-        allDispatched={false}
-        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
+  it("пустая выдача — понятное состояние вместо пустой панели", () => {
+    const html = renderDocuments();
 
-    expect(html).toContain("Закрытых ёмкостей нет");
+    expect(html).toContain("Документы не найдены. Измените реквизиты поиска.");
+    expect(html).toContain("Найдено документов");
   });
 
-  it("напечатанный ярлык — кнопка «Повторная печать» (SC-006)", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[{ ...closedContainer, label_printed: true } as unknown as Container]}
-        preview={null}
-        rpoGroups={[]}
-        printError={null}
-        candidatesCount={0}
-        allDispatched={false}
-        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
+  it("напечатанный ярлык — кнопка «Повторная печать ярлыка» (SC-006)", () => {
+    const html = renderDocuments({
+      items: [{ ...labelDocument, label_printed: true }],
+      total: 1,
+    });
 
     expect(html).toContain("Повторная печать ярлыка");
     expect(html).toContain("ярлык напечатан");
   });
 
-  it("сбой печати — предупреждение с причиной и кнопкой «Повторить печать» (SC-008)", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[closedContainer]}
-        preview={null}
-        rpoGroups={[]}
-        printError={{
-          message: "принтер недоступен",
-          target: { kind: "label", containerId: 7, reprint: false },
-        }}
-        candidatesCount={0}
-        allDispatched={false}
-        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
+  it("сбой печати — предупреждение с причиной, повтором и сохранённой карточкой (SC-008)", () => {
+    const html = renderDocuments({
+      items: [labelDocument],
+      total: 1,
+      printError: {
+        message: "принтер недоступен",
+        target: { kind: "label", containerId: 7, reprint: false },
+      },
+    });
 
     expect(html).toContain("Печать не выполнена");
     expect(html).toContain("принтер недоступен");
     expect(html).toContain("Повторить печать");
-    // Документ не потерян: цель печати (ёмкость) по-прежнему в панели
-    expect(html).toContain("№7");
+    expect(html).toContain("8200000000000007");
   });
 
-  it("группа РПО — ф.16 доступна без закрытия (BR-004: группа уезжает открытой)", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[]}
-        rpoGroups={[rpoGroup]}
-        preview={null}
-        printError={null}
-        candidatesCount={0}
-        allDispatched={false}
-        dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
+  it("группа РПО — открытие, первичная и повторная печать ф.16 доступны без закрытия", () => {
+    const html = renderDocuments({ items: [f16Document], total: 1 });
 
-    expect(html).toContain("Группы РПО");
+    expect(html).toContain("группа РПО");
+    expect(html).toContain("Открыть");
     expect(html).toContain("Печать ф.16");
-    expect(html).toContain("Повторная печать ф.16");
+    expect(html).toContain("Повторная печать");
+    expect(html).not.toContain("disabled");
   });
 
-  it("подтверждение вывоза — предупреждение с отдельными кнопками (issue #31)", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[{ ...closedContainer, label_printed: true } as unknown as Container]}
-        preview={null}
-        rpoGroups={[]}
-        printError={null}
-        candidatesCount={1}
-        allDispatched={false}
-        dispatchState={{ confirming: true, error: null, dispatchedAt: null }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
+  it("сохранённая ф.23а показывает номер, дату и действия открытия/повтора", () => {
+    const html = renderDocuments({ items: [invoiceDocument], total: 1 });
 
-    expect(html).toContain("Передать всю сформированную почту");
-    expect(html).toContain("Передать</button>");
-    expect(html).toContain("Отменить");
-  });
-
-  it("после вывоза карточка и накладная показывают «Отправлено» (issue #31)", () => {
-    const html = renderToStaticMarkup(
-      <DocumentsView
-        closed={[{ ...closedContainer, status: "dispatched", label_printed: true } as unknown as Container]}
-        preview={null}
-        rpoGroups={[]}
-        printError={null}
-        candidatesCount={1}
-        allDispatched
-        dispatchState={{ confirming: false, error: null, dispatchedAt: "2026-11-30T10:00:00" }}
-        dispatching={false}
-        refreshFailedAfterDispatch={false}
-        onDispatch={noop}
-        onDispatchConfirm={noop}
-        onDispatchCancel={noop}
-        onPrintLabel={noop}
-        onPrintF16={noop}
-        onPrintInvoice={noop}
-        onRetry={noop}
-        onClosePreview={noop}
-      />,
-    );
-
-    expect(html).toContain("Отправлено");
-    expect(html).not.toContain("Передать водителю");
+    expect(html).toContain("Накладная ф.23а · 8300000000000012");
+    expect(html).toContain("накладная сохранена");
+    expect(html).toContain("Открыть");
+    expect(html).toContain("Повторная печать");
   });
 });

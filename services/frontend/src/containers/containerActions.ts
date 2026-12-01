@@ -10,15 +10,13 @@ import { parseWeightLimitG } from "./parseWeightLimit";
 // Модули общаются только через store (openspec/project.md): действия пишут в store,
 // компоненты читают из него.
 
-/** Загрузить список ёмкостей в store; при ошибке — предупреждение в панели.
- *  Ошибку пробрасываем: вызывающий код может различить успех и сбой обновления
- *  (например, после подтверждения вывоза — RS-020). */
-export async function loadContainers(): Promise<void> {
+/** Обновить список и сообщить вызывающему коду результат чтения. */
+export async function loadContainers(): Promise<boolean> {
   const { data, error } = await api.GET("/api/containers").catch((error: unknown) => ({ data: undefined, error }));
   const { setContainers, setContainerWarning } = useAppStore.getState();
   if (error === undefined && data) {
     setContainers(data.containers);
-    return;
+    return true;
   }
   const message = `${t("containers.loadError")}: ${extractDetail(error)}`;
   setContainerWarning({
@@ -26,7 +24,7 @@ export async function loadContainers(): Promise<void> {
     containerId: -1, // ошибка загрузки, а не конкретной ёмкости — подсказка не предлагается
     itemWeightG: 0,
   });
-  throw new Error(message);
+  return false;
 }
 
 export interface NewContainer {

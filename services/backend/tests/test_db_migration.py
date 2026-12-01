@@ -56,11 +56,10 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
             ).first()
             assert row is not None
             barcode, direction, label_printed, dispatched_at = row
+            assert dispatched_at is None
             # ШИ бэкфиллит детерминированно по PK: «82» + id=1 с ведущими нулями
             assert barcode == "8200000000000001" and direction is None
             assert bool(label_printed) is False
-            # change #31: старые строки НЕ помечаем вывезенными — факта вывоза нет (RS-013)
-            assert dispatched_at is None
             count = (
                 await session.execute(text("SELECT COUNT(*) FROM containers"))
             ).scalar()
@@ -73,6 +72,7 @@ def test_migration_adds_missing_columns_to_old_schema(tmp_path) -> None:
 
             column_names = await conn.run_sync(_names)
         assert "label_formed_at" in column_names
+        assert "f16_formed_at" in column_names
         assert "dispatched_at" in column_names
 
         async with engine.connect() as conn:

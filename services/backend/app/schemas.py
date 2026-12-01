@@ -65,7 +65,6 @@ class ContainerOut(BaseModel):
     max_weight_g: int | None = None
     status: str
     label_printed: bool = False
-    # change #31: NULL — почта ещё не передана водителю
     dispatched_at: datetime | None = None
     items: list[ContainerItemOut] = []
 
@@ -109,10 +108,20 @@ class ContainerClosedOut(BaseModel):
 
 
 class DocumentItemOut(BaseModel):
-    container_id: int
-    container_kind: str
-    status: str
-    label_printed: bool
+    """Ёмкость с её печатной формой либо сохранённая ф.23а (issue #32)."""
+
+    document_type: str  # label / f16 / invoice
+    # Старые реквизиты ёмкости сохранены; NULL допустим только у записи ф.23а.
+    container_id: int | None = None
+    container_kind: str | None = None
+    status: str | None = None
+    label_printed: bool = False
+    barcode: str | None = None
+    direction: str | None = None
+    formed_at: datetime | None = None
+    # Реквизиты сохранённой накладной; у ярлыка/ф.16 — NULL.
+    invoice_id: int | None = None
+    number: str | None = None
     dispatched_at: datetime | None = None
 
 
@@ -122,8 +131,7 @@ class DocumentsListOut(BaseModel):
 
 
 class DispatchOut(BaseModel):
-    """Ответ подтверждения вывоза (change #31, BR-012): дата рейса и эффект повтора."""
-
     dispatched_at: datetime | None = None
     containers_count: int
     already_dispatched: bool
+    container_ids: list[int]

@@ -597,7 +597,7 @@ def test_dispatch_of_new_trip_does_not_rewrite_previous_date(client: TestClient,
 
     next_trip = client.post("/api/documents/dispatch")
     assert next_trip.status_code == 200, next_trip.text
-    assert next_trip.json()["containers_count"] == 2
+    assert next_trip.json()["containers_count"] == 1
     assert next_trip.json()["already_dispatched"] is False
 
     by_id = {c["id"]: c for c in client.get("/api/containers").json()["containers"]}
@@ -633,3 +633,28 @@ def test_dispatch_includes_open_rpo_group(client: TestClient, session_factory) -
     )
     assert document["status"] == "dispatched"
     assert document["dispatched_at"] == res.json()["dispatched_at"]
+
+def test_dispatch_and_invoice_exclude_unrouted_rpo_and_preserve_history(client, session_factory):
+    printed = _printed_container(client, session_factory)
+    draft = client.post("/api/containers/rpo-group")
+    assert draft.status_code == 200, draft.text
+    draft_id = draft.json()["id"]
+
+    invoice = client.post("/api/documents/outgoing-invoice")
+    assert '<td data-col="Всего ёмкостей">1</td>' in invoice.text
+    saved = next(item for item in client.get("/api/documents").json()["items"]
+                 if item["document_type"] == "invoice")
+    result = client.post("/api/documents/dispatch").json()
+    assert result["container_ids"] == [printed]
+    assert result["containers_count"] == 1
+    assert client.get(f"/api/containers/{draft_id}").json()["dispatched_at"] is None
+    history = [item for item in client.get("/api/documents").json()["items"]
+               if item["document_type"] == "invoice"]
+    assert len(history) == 1
+    assert history[0]["number"] == saved["number"]
+    assert history[0]["status"] == "dispatched"
+    assert history[0]["dispatched_at"] == result["dispatched_at"]
+    copy = client.get(f"/api/documents/outgoing-invoice/{saved['invoice_id']}")
+    assert saved["number"] in copy.text
+    assert '<td data-col="Всего ёмкостей">1</td>' in copy.text
+    assert '<td data-col="Всего ёмкостей">0</td>' in client.get("/api/documents/outgoing-invoice").text

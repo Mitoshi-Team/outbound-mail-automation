@@ -20,6 +20,9 @@ export const CONTAINER_BARCODE_PATTERN = new RegExp(`^\\d{${CONTAINER_BARCODE_LE
 /** HTTP-статус «не найдено». */
 export const HTTP_STATUS_NOT_FOUND = 404;
 
+/** Размер страницы поиска документов; совпадает с лимитом API по умолчанию. */
+export const DOCUMENTS_PAGE_SIZE = 50;
+
 export const SHIPMENT_SEARCH_FOCUS_KEY = "F8";
 export const SHIPMENT_DRAFT_WEIGHT_PATTERN = /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)$/;
 

@@ -552,8 +552,101 @@
           "3. Документы и вывоз"
         ],
         "summary": "List Documents",
-        "description": "Поиск ранее сформированных документов: список ёмкостей с признаком печати ярлыка.",
+        "description": "Поиск ёмкостей, их печатных форм и сохранённых ф.23а (SC-006/SC-007).\n\nФильтры комбинируются по AND. Даты включают начало и конец календарного дня;\nёмкости без первичной печати имеют formed_at=NULL и в дату не попадают.\nПоиск без совпадений — штатный ответ 200 с пустой выдачей. total — число всех\nсовпадений, items — страница limit/offset; snapshot_json не загружается.",
         "operationId": "list_documents_api_documents_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -564,25 +657,13 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/documents/dispatch": {
-      "post": {
-        "tags": [
-          "3. Документы и вывоз"
-        ],
-        "summary": "Dispatch Containers",
-        "description": "Подтверждение вывоза (change #31, BR-012, SC-001 шаг 9): фиксирует\nдату рейса у всей сформированной почты. Повтор не меняет состояние (RS-012),\nно досылает ёмкости, сформированные после предыдущего рейса.",
-        "operationId": "dispatch_containers_api_documents_dispatch_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
+          },
+          "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DispatchOut"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -680,7 +761,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "Print F16",
-        "description": "Первичная печать ф.16 на группу РПО (BR-004, SC-010).",
+        "description": "Первичная печать ф.16 на группу РПО (BR-004, SC-010, RS-018/RS-021).",
         "operationId": "print_f16_api_documents_containers__container_id__f16_post",
         "parameters": [
           {
@@ -764,7 +845,7 @@
           "3. Документы и вывоз"
         ],
         "summary": "Outgoing Invoice",
-        "description": "Накладная ф.23а на сформированную почту с адресатом рейса и сводными количествами (BR-010/029).",
+        "description": "Live-preview текущей ф.23а; совместимый GET не создаёт запись истории.",
         "operationId": "outgoing_invoice_api_documents_outgoing_invoice_get",
         "responses": {
           "200": {
@@ -773,6 +854,91 @@
               "text/html": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Print Outgoing Invoice",
+        "description": "Первичная печать фиксирует дату, номер и содержимое накладной (SC-007).",
+        "operationId": "print_outgoing_invoice_api_documents_outgoing_invoice_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/dispatch": {
+      "post": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Dispatch Containers",
+        "description": "Фиксирует накладную текущего рейса и передачу её ёмкостей одной транзакцией.",
+        "operationId": "dispatch_containers_api_documents_dispatch_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/outgoing-invoice/{invoice_id}": {
+      "get": {
+        "tags": [
+          "3. Документы и вывоз"
+        ],
+        "summary": "Reprint Outgoing Invoice",
+        "description": "Повторная печать выбранной версии с водяным знаком (BR-016, SC-007).",
+        "operationId": "reprint_outgoing_invoice_api_documents_outgoing_invoice__invoice_id__get",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Invoice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1298,15 +1464,22 @@
           "already_dispatched": {
             "type": "boolean",
             "title": "Already Dispatched"
+          },
+          "container_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Container Ids"
           }
         },
         "type": "object",
         "required": [
           "containers_count",
-          "already_dispatched"
+          "already_dispatched",
+          "container_ids"
         ],
-        "title": "DispatchOut",
-        "description": "Ответ подтверждения вывоза (change #31, BR-012): дата рейса и эффект повтора."
+        "title": "DispatchOut"
       },
       "DispatchPlanOut": {
         "properties": {
@@ -1343,21 +1516,103 @@
       },
       "DocumentItemOut": {
         "properties": {
+          "document_type": {
+            "type": "string",
+            "title": "Document Type"
+          },
           "container_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Container Id"
           },
           "container_kind": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Container Kind"
           },
           "status": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Status"
           },
           "label_printed": {
             "type": "boolean",
-            "title": "Label Printed"
+            "title": "Label Printed",
+            "default": false
+          },
+          "barcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Barcode"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "formed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formed At"
+          },
+          "invoice_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Id"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "dispatched_at": {
             "anyOf": [
@@ -1374,12 +1629,10 @@
         },
         "type": "object",
         "required": [
-          "container_id",
-          "container_kind",
-          "status",
-          "label_printed"
+          "document_type"
         ],
-        "title": "DocumentItemOut"
+        "title": "DocumentItemOut",
+        "description": "Ёмкость с её печатной формой либо сохранённая ф.23а (issue #32)."
       },
       "DocumentsListOut": {
         "properties": {

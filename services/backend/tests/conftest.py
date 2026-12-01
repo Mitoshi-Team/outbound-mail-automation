@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.db import get_session
+from app.db import get_session, register_sqlite_casefold
 from app.main import app
 from app.routers.dispatch_plan import seed_dispatch_plan
 from app.models import Base
@@ -21,6 +21,7 @@ from app.models import Base
 def session_factory(tmp_path) -> Iterator[async_sessionmaker[AsyncSession]]:
     """Чистая SQLite на каждый тест; фабрика сессий — для сидов данных в тестах."""
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+    register_sqlite_casefold(engine)
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def create_schema() -> None:
