@@ -1,0 +1,94 @@
+/* Сканер и бумажная карточка отправления — единое рабочее место оператора.
+   Палитра «отделения почты»: белый + синий (токены дублируются локально,
+   т.к. панель стилизует свои внутренние блоки). */
+.registration {
+  --ink: #1e293b;
+  --paper: #ffffff;
+  box-sizing: border-box; min-width: 0; margin: 0; padding: clamp(14px, 2vw, 24px);
+  background: white; border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.registration .scan-console {
+  margin: calc(-1 * clamp(14px, 2vw, 24px)) calc(-1 * clamp(14px, 2vw, 24px)) 0;
+  padding: 22px clamp(14px, 2vw, 24px);
+  background: linear-gradient(135deg, #1e40af, #2563eb);
+  color: white;
+  border-top: 4px solid #93c5fd;
+}
+.registration .scan-console h2 { margin: 0; font-size: clamp(20px, 2vw, 26px); letter-spacing: -0.01em; }
+.registration .scan-instruction { margin: 3px 0 16px; color: #dbeafe; font-size: 14px; }
+.registration .scan-console .ui-search-bar { align-items: center; }
+.registration .ui-search-bar { flex-wrap: wrap; }
+.registration .scan-console input {
+  min-width: 110px;
+  color: var(--ink);
+  font-family: Consolas, monospace;
+  letter-spacing: .025em;
+}
+.registration .scan-console input[aria-invalid=true] { border: 2px solid #fda29b; }
+.registration .scan-console button[type=submit] { background: white; border-color: white; color: var(--color-primary-dark); font-weight: 600; }
+.registration .scan-console button[type=submit]:hover:not(:disabled) { background: var(--color-primary-soft); border-color: var(--color-primary-soft); }
+.registration .scan-console button[type=button] { color: white; border-color: rgb(255 255 255 / 40%); background: transparent; }
+.registration :focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.registration .demo-label {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  padding: 13px 0 0;
+}
+.registration .demo-label label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; margin: 0; color: var(--color-muted); }
+.registration .demo-label select { padding: 4px 8px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: white; }
+.registration .demo-code {
+  display: grid; justify-items: center; gap: 0; padding: 5px 8px; cursor: pointer;
+  background: white; border: 1px dashed var(--color-border-strong); border-radius: 6px;
+  transition: border-color .15s ease, background .15s ease;
+}
+.registration .demo-code:hover { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.registration .demo-code img { display: block; width: 316px; height: 40px; image-rendering: pixelated; }
+.demo-code span { font: 12px/1.3 Consolas, monospace; letter-spacing: .14em; }
+.postal-ticket {
+  position: relative; margin-top: 18px; border: 1px solid var(--color-border); border-radius: var(--radius);
+  color: var(--ink); background: var(--paper); box-shadow: var(--shadow);
+}
+.postal-ticket::before {
+  content: ""; display: block; height: 5px; border-radius: var(--radius) var(--radius) 0 0;
+  background: repeating-linear-gradient(120deg, #2563eb 0 12px, #ffffff 12px 23px, #93c5fd 23px 35px, #ffffff 35px 46px);
+}
+.postal-ticket header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 14px 17px 10px; }
+.postal-ticket small, .postal-ticket dt { font-size: 12px; color: var(--color-muted); }
+.registration .postal-ticket h3 { margin: 0; font: 650 clamp(18px, 2vw, 25px)/1.25 Consolas, monospace; letter-spacing: .018em; }
+.postal-ticket .ui-status-chip { background: var(--color-primary-soft); color: var(--color-primary-dark); border: 1px solid #c5d8fb; font-weight: 650; }
+.ticket-facts { display: grid; grid-template-columns: 1.1fr .75fr 1fr; gap: 12px; margin: 0; padding: 4px 17px 14px; }
+.ticket-facts dd { margin: 3px 0 0; font-size: clamp(16px, 1.5vw, 21px); font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
+.ticket-details { border-top: 1px dashed var(--color-border); padding: 12px 17px; display: grid; grid-template-columns: auto 1fr; gap: 3px 18px; margin: 0; }
+.ticket-details dd { margin: 0; color: #334155; font-size: 14px; }
+.manual-shipment-toggle { margin-top: var(--space-2); }
+.manual-shipment {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+.manual-shipment h3, .manual-shipment p { margin: 0 0 var(--space-2); }
+.manual-shipment form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: var(--space-2);
+}
+.manual-shipment label { display: grid; align-content: start; gap: var(--space-1); min-width: 0; }
+.manual-shipment-field { min-width: 0; }
+.manual-shipment input { min-width: 0; }
+.manual-shipment [aria-invalid="true"] { border-color: var(--color-error); }
+.manual-shipment [role="alert"] { color: var(--color-error); }
+.manual-shipment button[type="submit"] { grid-column: 1 / -1; justify-self: start; }
+.manual-shipment-summary { display: grid; gap: var(--space-1) var(--space-3); grid-template-columns: auto 1fr; }
+.manual-shipment-summary > div { display: contents; }
+.manual-shipment-summary dd { margin: 0; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media(max-width:520px) {
+  .ticket-facts { grid-template-columns: 1fr 1fr; }
+  .ticket-facts > :last-child { grid-column: 1/-1; }
+  .registration .demo-code img { width: 158px; height: 36px; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .postal-ticket { animation: ticket-arrival .18s ease-out; }
+  @keyframes ticket-arrival { from { opacity: .45; transform: translateY(-4px); } }
+}

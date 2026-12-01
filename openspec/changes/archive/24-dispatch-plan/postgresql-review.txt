@@ -1,0 +1,52 @@
+postgres (PostgreSQL) 17.12
+uv run --locked pytest -vv --no-header --disable-warnings -m integration
+<temp>\outbound-task24-venv\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+collecting ... collected 129 items / 125 deselected / 4 selected
+
+tests/integration/test_concurrent_details_weight.py::test_parallel_tara_edit_and_add_keep_gross_weight_consistent PASSED [ 25%]
+tests/integration/test_demo_shipments.py::test_demo_shipments_match_new_barcode_formats PASSED [ 50%]
+tests/integration/test_dispatch_migration.py::test_backfill_survives_repeated_postgresql_migration PASSED [ 75%]
+tests/integration/test_dispatch_migration.py::test_postgresql_replaces_legacy_group_index PASSED [100%]
+
+================ 4 passed, 125 deselected, 1 warning in 3.17s =================
+
+Локальный сценарий (Edge, PostgreSQL 17.12):
+PASS Edge + PostgreSQL: scan, select route, attach, close, f.16, trip consignee in f.23a
+
+Повторное ревью, 29.11.2026
+postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg13+1)
+
+uv run --locked pytest -o addopts='' -q -rs
+129 passed, 1 warning in 17.26s
+(125 обычных тестов и 4 интеграционных на PostgreSQL, без пропусков)
+
+npm test
+Test Files  15 passed (15)
+     Tests  133 passed (133)
+npm run build
+✓ 76 modules transformed.
+✓ built in 1.18s
+
+PASS Edge + PostgreSQL: scan, select route, attach once despite list HTTP 503, reload, close, f.16, trip consignee in f.23a
+PASS Edge + PostgreSQL: unmatched index, blocked close, selection by index and air, persisted direction in label, trip consignee in invoice
+
+Финальная проверка после вливания dev (#29, #30), 29.11.2026
+PostgreSQL 17.12 (временный Docker-контейнер), Python 3.13 через nix-shell
+
+python -m pytest -q
+140 passed, 5 deselected
+
+python -m pytest -vv --no-header --disable-warnings -m integration
+5 passed, 140 deselected
+
+npm test
+Test Files  16 passed (16)
+Tests       143 passed (143)
+
+npm run build
+77 modules transformed
+production-сборка прошла

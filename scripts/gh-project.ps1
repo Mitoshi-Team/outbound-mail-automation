@@ -1,27 +1,23 @@
 ﻿<#
 .SYNOPSIS
-    Обёртка над GitHub Projects v2 API для перемещения задач между столбцами.
+    Утилита работы с доской GitHub Projects TinyTeam (зеркало — GitLab через push origin).
 
 .DESCRIPTION
-    Все перемещения карточек по доске TinyTeam выполняются только через этот скрипт
-    (или эквивалентный вызов GraphQL/MCP) — вручную в UI карточки не таскаются (rule RB-001).
+    Правила: AGENTS.md §3, rules/github-board.md (RB-001..005), rules/git-workflow.md (RG-001..007).
 
-    Зависимости: GitHub CLI (gh), авторизация с scope repo + project
-    (gh auth login) либо переменная окружения GH_TOKEN.
-
-    Конфигурация (см. AGENTS.md §3.1, TODO: заполнить после создания доски):
-      GH_PROJECT_ORG  - org или имя владельца
-      GH_PROJECT_NUM  - номер проекта (узнать: ./gh-project.ps1 -Init)
-
-    ID проекта, поле Status и option-id столбцов определяются автоматически.
+    Задачи в Backlog заказывает Product enabler через агента (RB-005):
+    issue (assignee) + карточка в Backlog + соответствующий openspec change.
 
 .EXAMPLE
-    ./gh-project.ps1 -Init                      # список проектов, узнать номер
-    ./gh-project.ps1 -List                      # карточки доски со статусами
-    ./gh-project.ps1 -Add -Url https://github.com/org/repo/issues/42
-    ./gh-project.ps1 -Issue 42 -Status "In progress"
-    ./gh-project.ps1 -Issue 42 -Reviewer "vasya"          # взял PR на ревью (RB-004)
-    ./gh-project.ps1 -Issue 42 -Reviewer "vasya" -Unassign  # закончил ревью
+    ./gh-project.ps1 -Init
+    ./gh-project.ps1 -List
+    ./gh-project.ps1 -Add -Url https://github.com/Mitoshi-Team/outbound-mail-automation/issues/1
+    ./gh-project.ps1 -Create -Title "feat: ident card" -Body "что и зачем" -Assignee "klinich-1"
+    ./gh-project.ps1 -Issue 2 -AssigneeTo "krangras"     # назначить исполнителя
+    ./gh-project.ps1 -Issue 2 -Status "In progress"      # перемещение
+    ./gh-project.ps1 -Issue 2 -Reviewer "sser1to"        # взял PR на ревью
+    ./gh-project.ps1 -Issue 2 -Reviewer "sser1to" -Unassign
+    ./gh-project.ps1 -Issue 2 -RemoveCard                # убрать карточку-дубликат
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'Move')]
@@ -30,21 +26,18 @@ param(
     [Parameter(ParameterSetName = 'List')][switch]$List,
     [Parameter(ParameterSetName = 'Add', Mandatory)][switch]$Add,
     [Parameter(ParameterSetName = 'Add', Mandatory)][string]$Url,
-    [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][Parameter(Mandatory, ParameterSetName = 'Assign')][int]$Issue,
-    [Parameter(ParameterSetName = 'Move', Mandatory)]
-    [ValidateSet('Backlog', 'Ready', 'In progress', 'In review', 'Rework', 'Done')]
-    [string]$Status,
-    # Создать issue с ответственным и приоритетом (rule RB-005)
+    # Создать issue с ответственным (rule RB-005; заказывает Product enabler)
     [Parameter(ParameterSetName = 'Create', Mandatory)][switch]$Create,
     [Parameter(ParameterSetName = 'Create', Mandatory)][string]$Title,
     [Parameter(ParameterSetName = 'Create', Mandatory)][string]$Body,
-    [Parameter(ParameterSetName = 'Create', Mandatory)]
-    [ValidateSet('high', 'normal', 'low')]
-    [string]$Priority,
     [Parameter(ParameterSetName = 'Create')][string]$Assignee,
+    [Parameter(Mandatory, ParameterSetName = 'Move')][Parameter(Mandatory, ParameterSetName = 'Reviewer')][Parameter(Mandatory, ParameterSetName = 'Assign')][Parameter(Mandatory, ParameterSetName = 'Remove')][int]$Issue,
+    [Parameter(ParameterSetName = 'Move', Mandatory)]
+    [ValidateSet('Backlog', 'Ready', 'In progress', 'In review', 'Rework', 'Done')]
+    [string]$Status,
     # Назначить ответственного на существующую issue (rule RB-005)
     [Parameter(ParameterSetName = 'Assign', Mandatory)][string]$AssigneeTo,
-    # Отметить/снять ревьюера в поле Reviewer карточки — маркер «PR взят на ревью» (rule RB-004)
+    # Отметить/снять ревьюера в поле Ревьюер карточки — маркер «PR взят на ревью» (rule RB-004)
     [Parameter(ParameterSetName = 'Reviewer', Mandatory)][string]$Reviewer,
     [Parameter(ParameterSetName = 'Reviewer')][switch]$Unassign
 )
@@ -82,17 +75,15 @@ function Invoke-Gh([Parameter(Mandatory)][string]$Json) {
     # Тело через временный файл UTF-8: stdin-пайп в PS 5.1 кодирует в ASCII и ломает кириллицу
     $tmp = [IO.Path]::GetTempFileName()
     [IO.File]::WriteAllText($tmp, $Json, (New-Object System.Text.UTF8Encoding $false))
-    $out = $null; $err = $null
-    foreach ($attempt in 1..2) {
-        $err = gh api graphql --input $tmp 2>&1
-        if ($LASTEXITCODE -eq 0) {
-            Remove-Item $tmp -ErrorAction SilentlyContinue
-            return ($err | Out-String | ConvertFrom-Json)
+    try {
+        foreach ($attempt in 1..2) {
+            $raw = gh api graphql --input $tmp 2>&1
+            if ($LASTEXITCODE -eq 0) { return ($raw | Out-String | ConvertFrom-Json) }
+            Start-Sleep -Seconds 2   # сеть/VPN мигает — одна повторная попытка
         }
-        Start-Sleep -Seconds 2   # сеть/VPN мигает — одна повторная попытка
+        Fail "API недоступен или вернул ошибку: $raw`nСтатус доски НЕ изменён. Не имитируй перемещение — сообщи напарнику и запиши факт в Change.md (rule RB-002)."
     }
-    Remove-Item $tmp -ErrorAction SilentlyContinue
-    Fail "API недоступен или вернул ошибку: $err`nСтатус доски НЕ изменён. Не имитируй перемещение — сообщи напарнику и запиши факт в Change.md (rule RB-002)."
+    finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
 }
 
 function Get-Project([hashtable]$cfg) {
@@ -122,23 +113,61 @@ query($o:String!,$n:Int!){
     @{ Project = $r; StatusField = $statusField; ReviewerField = $reviewerField; Cfg = $cfg }
 }
 
-# Поле Ревьюер (текст, rule RB-004): создаём автоматически, если его нет
+function Add-Card([hashtable]$p, [string]$owner, [string]$repo, [int]$num) {
+    # Защита от дубля: карточка уже на доске
+    $existing = $p.Project.items.nodes | Where-Object { $_.content.number -eq $num } | Select-Object -First 1
+    if ($existing) { Fail "карточка issue #$num уже на доске (status: $($existing.status.name)) — дубль не добавляем" }
+
+    $q = @{
+        query     = 'query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ id } } }'
+        variables = @{ o = $owner; r = $repo; n = $num }
+    } | ConvertTo-Json -Compress
+    $issueId = (Invoke-Gh $q).data.repository.issue.id
+    if (-not $issueId) { Fail "issue #$num не найдена в $owner/$repo" }
+
+    $q2 = @{
+        query     = 'mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }'
+        variables = @{ p = $p.Project.id; c = $issueId }
+    } | ConvertTo-Json -Compress
+    $itemId = (Invoke-Gh $q2).data.addProjectV2ItemById.item.id
+    Write-Host "Карточка добавлена, item-id: $itemId"
+}
+
+function Set-Status([hashtable]$p, [int]$num, [string]$statusName) {
+    $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $num } | Select-Object -First 1
+    if (-not $item) { Fail "issue #$num не найдена на доске — сначала добавь карточку: ./gh-project.ps1 -Add -Url <url issue>" }
+
+    $option = $p.StatusField.options | Where-Object { $_.name -eq $statusName }
+    if (-not $option) { Fail "столбец '$statusName' отсутствует на доске (rule RB-001)" }
+
+    $q = @{
+        query = @'
+mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
+  updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$v}}){
+    projectV2Item{ id }
+  }
+}
+'@
+        variables = @{ p = $p.Project.id; i = $item.id; f = $p.StatusField.id; v = $option.id }
+    } | ConvertTo-Json -Compress
+
+    $moved = (Invoke-Gh $q).data.updateProjectV2ItemFieldValue.projectV2Item
+    if ($moved.id) {
+        Write-Host "OK: issue #$num -> '$statusName' (rule RB-001: статус обновлён сразу после факта)."
+    }
+}
+
 function Get-ReviewerField([hashtable]$p) {
+    # Поле 'Ревьюер' создаётся автоматически при первом использовании (rule RB-004)
     if ($p.ReviewerField) { return $p.ReviewerField }
     $q = @{
-        query = 'mutation($p:ID!){ createProjectV2Field(input:{projectId:$p,name:"Ревьюер",dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id } } } }'
-        variables = @{ p = $p.Project.id }
+        query     = 'mutation($p:ID!,$n:String!){ createProjectV2Field(input:{projectId:$p,name:$n,dataType:TEXT}){ projectV2Field{ ... on ProjectV2Field{ id name } } } }'
+        variables = @{ p = $p.Project.id; n = 'Ревьюер' }
     } | ConvertTo-Json -Compress
-    # Поле могло быть создано параллельно — тогда перечитываем проект
-    try {
-        $f = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
-    } catch {
-        $fresh = Get-Project $p.Cfg
-        $f = $fresh.ReviewerField
-    }
-    if (-not $f) { Fail 'не удалось создать или найти поле Ревьюер' }
-    Write-Host 'Поле Ревьюер готово (rule RB-004).'
-    $f
+    $created = (Invoke-Gh $q).data.createProjectV2Field.projectV2Field
+    if (-not $created.id) { Fail "поле 'Ревьюер' не создалось — создай текстовое поле вручную (rule RB-004)" }
+    Write-Host "Поле 'Ревьюер' создано на доске (rule RB-004)."
+    $created
 }
 
 switch ($PSCmdlet.ParameterSetName) {
@@ -156,30 +185,40 @@ switch ($PSCmdlet.ParameterSetName) {
             '{0,5}  {1,-12}  {2,-12}  {3}' -f $_.content.number, $_.status.name, $rev, $_.content.title
         }
     }
+
     'Add' {
         $cfg = Get-Config
         $p = Get-Project $cfg
-
-        # URL -> owner/repo/номер
-        $m = [regex]::Match($Url, 'github\.com/([^/]+)/([^/]+)/(issues|pull)/(\d+)')
+        $m = [regex]::Match($Url, 'github\.com/([^/]+)/([^/]+)/issues/(\d+)')
         if (-not $m.Success) { Fail "не удалось разобрать URL: $Url" }
-        $owner = $m.Groups[1].Value; $repo = $m.Groups[2].Value; $num = [int]$m.Groups[4].Value
+        Add-Card $p $m.Groups[1].Value $m.Groups[2].Value ([int]$m.Groups[3].Value)
+    }
 
-        $existing = $p.Project.items.nodes | Where-Object { $_.content.number -eq $num } | Select-Object -First 1
-        if ($existing) { Fail "карточка issue #$num уже на доске (status: $($existing.status.name)) — дубль не добавляем" }
+    'Create' {
+        # Задачи в Backlog заказывает Product enabler (RB-005): issue + карточка на доске
+        $cfg = Get-Config
+        $p = Get-Project $cfg
 
-        $q = @{
-            query = 'query($o:String!,$r:String!,$n:Int!){ repository(owner:$o,name:$r){ issue(number:$n){ id } } }'
-            variables = @{ o = $owner; r = $repo; n = $num }
-        } | ConvertTo-Json -Compress
-        $issueId = (Invoke-Gh $q).data.repository.issue.id
-        if (-not $issueId) { Fail "issue #$num не найдена в $owner/$repo" }
+        $originUrl = (git remote get-url origin | Out-String).Trim()
+        $m = [regex]::Match($originUrl, 'github\.com/([^/]+)/([^/]+?)(\.git)?$')
+        if (-not $m.Success) { Fail "не удалось разобрать origin: $originUrl" }
+        $owner = $m.Groups[1].Value; $repo = $m.Groups[2].Value
 
-        $q2 = @{
-            query = 'mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }'
-            variables = @{ p = $p.Project.id; c = $issueId }
-        } | ConvertTo-Json -Compress
-        Write-Host "Карточка добавлена, item-id: $((Invoke-Gh $q2).data.addProjectV2ItemById.item.id)"
+        gh issue create --title $Title --body $Body --assignee $Assignee 2>$null | ForEach-Object {
+            $u = [regex]::Match($_, 'issues/(\d+)')
+            if ($u.Success) { $script:createdNumber = [int]$u.Groups[1].Value }
+        }
+        if (-not $script:createdNumber) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
+
+        Add-Card $p $owner $repo $script:createdNumber
+        Write-Host "OK: issue #$script:createdNumber создана и добавлена в Backlog (rule RB-005)."
+    }
+
+    'Assign' {
+        # Назначить ответственного на существующую issue (rule RB-005)
+        gh issue edit $Issue --add-assignee $AssigneeTo
+        if ($LASTEXITCODE -ne 0) { Fail 'assignee не назначен (rule RB-002: не имитируй выполненный шаг)' }
+        Write-Host "OK: issue #$Issue, assignee: $AssigneeTo (rule RB-005)"
     }
 
     'Move' {
@@ -211,25 +250,11 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
         }
     }
 
-    'Assign' {
-        # Назначить ответственного на существующую issue (rule RB-005)
-        gh issue edit $Issue --add-assignee $AssigneeTo
-        if ($LASTEXITCODE -ne 0) { Fail 'assignee не назначен (rule RB-002: не имитируй выполненный шаг)' }
-        Write-Host "OK: issue #$Issue, assignee: $AssigneeTo (rule RB-005)"
-    }
-
-    'Create' {
-        # Создание issue с ответственным и приоритетом (rule RB-005)
-        $labelArgs = @('--label', "priority: $Priority")
-        gh issue create --title $Title --body $Body --assignee $Assignee @labelArgs
-        if ($LASTEXITCODE -ne 0) { Fail 'issue не создана (rule RB-002: не имитируй выполненный шаг)' }
-        Write-Host "OK: issue создана, assignee: $Assignee, приоритет: $Priority (rule RB-005)"
-    }
-
     'Reviewer' {
         $cfg = Get-Config
         $p = Get-Project $cfg
         $revField = Get-ReviewerField $p
+        if (-not $revField) { Fail "поле 'Ревьюер' не найдено на проекте" }
 
         $item = $p.Project.items.nodes | Where-Object { $_.content.number -eq $Issue }
         if (-not $item) { Fail "issue #$Issue не найдена на доске" }
@@ -249,7 +274,7 @@ mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
         $ok = (Invoke-Gh $q).data.updateProjectV2ItemFieldValue.projectV2Item
         if ($ok.id) {
             $verb = if ($Unassign) { 'снят (поле очищено)' } else { "установлен: $Reviewer" }
-            Write-Host "OK: issue #$Issue, поле Reviewer — $verb (rule RB-004)"
+            Write-Host "OK: issue #$Issue, поле Ревьюер — $verb (rule RB-004)"
         }
     }
 }

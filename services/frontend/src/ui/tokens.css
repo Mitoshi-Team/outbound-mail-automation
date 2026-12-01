@@ -1,0 +1,40 @@
+/* Дизайн-токены UI-kit — единый источник стилей (RS: forbid magic values в компонентах).
+   Палитра «отделения почты»: белые поверхности, синие акценты. */
+
+:root {
+  /* Палитра */
+  --color-primary: #2563eb;
+  --color-primary-dark: #1d4ed8;
+  --color-primary-soft: #eaf1fe;
+  --color-bg: #f3f6fb;
+  --color-bg-deep: #e9eef7;
+  --color-surface: #ffffff;
+  --color-text: #101828;
+  --color-muted: #667085;
+  --color-error: #d92d20;
+  --color-error-soft: #fef3f2;
+  --color-warning: #b54708;
+  --color-warning-soft: #fffaeb;
+  --color-success: #067647;
+  --color-success-soft: #ecfdf3;
+  --color-border: #e4e9f2;
+  --color-border-strong: #cdd5e0;
+
+  /* Типографика */
+  --font: "Segoe UI", Arial, sans-serif;
+  --font-size-base: 15px;
+  --font-size-h1: 22px;
+  --font-size-h2: 17px;
+
+  /* Отступы и формы */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 10%);
+  --shadow-lg: 0 12px 32px rgb(16 24 40 / 18%);
+  --ring: 0 0 0 3px var(--color-primary-soft);
+}

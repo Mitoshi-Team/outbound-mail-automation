@@ -12,3 +12,5 @@ __pycache__/
 # Временные артефакты
 *.tmp
 _thumbs/
+# Артефакты nix build (symlink result*)
+result*
