@@ -60,6 +60,7 @@
 .ticket-facts dd { margin: 3px 0 0; font-size: clamp(16px, 1.5vw, 21px); font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
 .ticket-details { border-top: 1px dashed var(--color-border); padding: 12px 17px; display: grid; grid-template-columns: auto 1fr; gap: 3px 18px; margin: 0; }
 .ticket-details dd { margin: 0; color: #334155; font-size: 14px; }
+.postal-ticket p[role="status"], .postal-ticket p[role="note"] { margin: 0; padding: 10px 17px 14px; }
 .manual-shipment-toggle { margin-top: var(--space-2); }
 .manual-shipment {
   margin-top: var(--space-3);
