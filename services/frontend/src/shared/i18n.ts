@@ -155,6 +155,7 @@ const ru = {
   "documents.dispatchCancel": "Отменить",
   "documents.dispatchErrorPrefix": "Вывоз не подтверждён",
   "documents.dispatched": "Отправлено",
+  "documents.dispatchSuccess": "Вывоз подтверждён",
 } as const;
 
 export type I18nKey = keyof typeof ru;

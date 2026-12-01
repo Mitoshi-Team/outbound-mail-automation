@@ -10,7 +10,9 @@ import { parseWeightLimitG } from "./parseWeightLimit";
 // Модули общаются только через store (openspec/project.md): действия пишут в store,
 // компоненты читают из него.
 
-/** Загрузить список ёмкостей в store; при ошибке — предупреждение в панели. */
+/** Загрузить список ёмкостей в store; при ошибке — предупреждение в панели.
+ *  Ошибку пробрасываем: вызывающий код может различить успех и сбой обновления
+ *  (например, после подтверждения вывоза — RS-020). */
 export async function loadContainers(): Promise<void> {
   const { data, error } = await api.GET("/api/containers").catch((error: unknown) => ({ data: undefined, error }));
   const { setContainers, setContainerWarning } = useAppStore.getState();
@@ -18,11 +20,13 @@ export async function loadContainers(): Promise<void> {
     setContainers(data.containers);
     return;
   }
+  const message = `${t("containers.loadError")}: ${extractDetail(error)}`;
   setContainerWarning({
-    message: `${t("containers.loadError")}: ${extractDetail(error)}`,
+    message,
     containerId: -1, // ошибка загрузки, а не конкретной ёмкости — подсказка не предлагается
     itemWeightG: 0,
   });
+  throw new Error(message);
 }
 
 export interface NewContainer {
@@ -99,7 +103,11 @@ export async function addItemToContainer(
     setContainerWarning(null);
     // Фидбек «что дальше» (issue #12): вложено — подсказка про закрытие и ярлык
     setAttachSuccess({ barcode: shipment.barcode, containerId });
-    await loadContainers();
+    try {
+      await loadContainers();
+    } catch {
+      // предупреждение уже установлено loadContainers
+    }
     return true;
   }
   setAttachSuccess(null);
@@ -134,7 +142,11 @@ export async function removeShipmentFromContainer(
     // Отправление снова не вложено — фидбек вложения больше не актуален
     setAttachSuccess(null);
     setContainerWarning(null);
-    await loadContainers();
+    try {
+      await loadContainers();
+    } catch {
+      // предупреждение уже установлено loadContainers
+    }
     return true;
   }
   setContainerWarning({

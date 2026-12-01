@@ -41,6 +41,7 @@ type DocumentsViewProps = {
   allDispatched: boolean;
   dispatchState: DispatchState;
   dispatching: boolean;
+  refreshFailedAfterDispatch: boolean;
   preview: Preview | null;
   printError: PrintError | null;
   onPrintLabel: (containerId: number, reprint: boolean) => void;
@@ -66,6 +67,7 @@ export function DocumentsView({
   allDispatched,
   dispatchState,
   dispatching,
+  refreshFailedAfterDispatch,
   preview,
   printError,
   onPrintLabel,
@@ -127,6 +129,13 @@ export function DocumentsView({
         <WarningBanner tone="error">
           <div>
             {t("documents.dispatchErrorPrefix")}: {dispatchState.error}
+          </div>
+        </WarningBanner>
+      )}
+      {refreshFailedAfterDispatch && !dispatchState.error && (
+        <WarningBanner tone="warning">
+          <div>
+            {t("documents.dispatchSuccess")}: список не обновился — нажмите «Накладная ф.23а» или обновите страницу, чтобы увидеть статус «Отправлено».
           </div>
         </WarningBanner>
       )}
@@ -248,6 +257,7 @@ export function DocumentsPanel() {
     error: null,
     dispatchedAt: null,
   });
+  const [refreshFailedAfterDispatch, setRefreshFailedAfterDispatch] = useState(false);
 
   // Вывезенные ёмкости остаются в списке: их статус меняется, но документы
   // доступны для повторной печати (tasks.md #31).
@@ -268,7 +278,7 @@ export function DocumentsPanel() {
   // после успешного обновления списка кнопка не вернётся для вывезенных кандидатов.
   const allDispatched =
     candidates.length > 0 &&
-    candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED);
+    (refreshFailedAfterDispatch || candidates.every((c) => c.status === CONTAINER_STATUS.DISPATCHED));
 
   const printLabel = async (containerId: number, reprint: boolean) => {
     const result = reprint
@@ -332,6 +342,7 @@ export function DocumentsPanel() {
   const confirmDispatch = async () => {
     if (dispatching) return;
     setDispatching(true);
+    setRefreshFailedAfterDispatch(false);
     try {
       const result = await dispatchShipments();
       if (!result.ok) {
@@ -340,14 +351,13 @@ export function DocumentsPanel() {
       }
       // RS-020: успех вывоза — по ответу POST. Ошибка обновления списка отдельна.
       setDispatchState({ confirming: false, error: null, dispatchedAt: result.dispatchedAt });
-      try {
-        await loadContainers();
-      } catch {
-        setDispatchState((s) => ({
-          ...s,
-          error: "Вывоз подтверждён, но список не обновился. Обновите страницу, чтобы увидеть статус «Отправлено».",
-        }));
-      }
+      await loadContainers();
+      // После успешного обновления флаг сброшен (dispatchState.dispatchedAt остаётся
+      // для баннера успеха до следующего действия; кнопка видимость — по данным списка).
+      setRefreshFailedAfterDispatch(false);
+    } catch {
+      // loadContainers уже выставил containerWarning в store; фиксируем состояние для UI.
+      setRefreshFailedAfterDispatch(true);
     } finally {
       setDispatching(false);
     }
@@ -361,6 +371,7 @@ export function DocumentsPanel() {
       allDispatched={allDispatched}
       dispatchState={dispatchState}
       dispatching={dispatching}
+      refreshFailedAfterDispatch={refreshFailedAfterDispatch}
       preview={preview}
       printError={printError}
       onPrintLabel={(id, reprint) => void printLabel(id, reprint)}

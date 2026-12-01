@@ -229,6 +229,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -259,6 +260,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -284,6 +286,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -313,6 +316,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -342,6 +346,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched={false}
         dispatchState={{ confirming: false, error: null, dispatchedAt: null }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -369,6 +374,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched={false}
         dispatchState={{ confirming: true, error: null, dispatchedAt: null }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
@@ -396,6 +402,7 @@ describe("Панель документов (рабочее место, SC-008)"
         allDispatched
         dispatchState={{ confirming: false, error: null, dispatchedAt: "2026-11-30T10:00:00" }}
         dispatching={false}
+        refreshFailedAfterDispatch={false}
         onDispatch={noop}
         onDispatchConfirm={noop}
         onDispatchCancel={noop}
